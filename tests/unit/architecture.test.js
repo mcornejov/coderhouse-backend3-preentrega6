@@ -2,11 +2,11 @@ import { expect } from 'chai';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import * as constants from '../src/constants/index.js';
-import { ERRORS } from '../src/errors/index.js';
+import * as constants from '../../src/constants/index.js';
+import { ERRORS } from '../../src/errors/index.js';
 
 // Reglas de dependencia entre capas, verificadas sobre el código fuente.
-const SRC = fileURLToPath(new URL('../src/', import.meta.url));
+const SRC = fileURLToPath(new URL('../../src/', import.meta.url));
 
 function archivosDe(carpeta) {
   return readdirSync(carpeta, { withFileTypes: true }).flatMap((entrada) => {

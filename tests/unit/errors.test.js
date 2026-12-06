@@ -1,6 +1,6 @@
 import { expect } from 'chai';
-import { AppError, ERRORS } from '../src/errors/index.js';
-import { createErrorHandler } from '../src/middlewares/error.middleware.js';
+import { AppError, ERRORS } from '../../src/errors/index.js';
+import { createErrorHandler } from '../../src/middlewares/error.middleware.js';
 
 // Respuesta mínima de Express para probar el middleware sin levantar la aplicación
 function crearRes({ headersSent = false } = {}) {

@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { loadConfig } from '../src/config/index.js';
+import { loadConfig } from '../../src/config/index.js';
 
 const VALID_ENV = Object.freeze({
   PORT: '8080',
@@ -79,7 +79,7 @@ describe('Configuración de entorno', () => {
 
   it('el servidor no arranca si falta MONGODB_URI: lo registra como fatal y termina con código 1', () => {
     // Se ejecuta el servidor real en otro proceso, desde una carpeta temporal sin archivo .env
-    const servidor = fileURLToPath(new URL('../src/server.js', import.meta.url));
+    const servidor = fileURLToPath(new URL('../../src/server.js', import.meta.url));
     const carpeta = fs.mkdtempSync(path.join(os.tmpdir(), 'shipnow-config-'));
     const { MONGODB_URI, ...envSinUri } = process.env;
 

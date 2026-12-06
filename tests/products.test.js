@@ -3,7 +3,9 @@ import request from 'supertest';
 import app from '../src/app.js';
 import ProductModel from '../src/models/product.model.js';
 import { PRODUCT_STATUS } from '../src/constants/index.js';
-import { clearDatabase, expectError, UNKNOWN_ID, validProduct } from './helpers.js';
+import { expectError } from './helpers/api.js';
+import { UNKNOWN_ID, validProduct } from './helpers/data.js';
+import { clearDatabase } from './helpers/database.js';
 
 const crearProducto = async (cambios) =>
   (await request(app).post('/api/products').send(validProduct(cambios))).body.payload;

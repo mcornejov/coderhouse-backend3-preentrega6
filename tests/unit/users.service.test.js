@@ -1,7 +1,7 @@
 import { expect } from 'chai';
-import { UsersService } from '../src/services/users.service.js';
-import { USER_ROLES } from '../src/constants/index.js';
-import { UNKNOWN_ID, validUser } from './helpers.js';
+import { UsersService } from '../../src/services/users.service.js';
+import { USER_ROLES } from '../../src/constants/index.js';
+import { UNKNOWN_ID, validUser } from '../helpers/data.js';
 
 function fakeRepository(respuestas = {}) {
   const llamadas = [];

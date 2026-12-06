@@ -1,7 +1,7 @@
 import { expect } from 'chai';
-import { ProductsService, statusForStock } from '../src/services/products.service.js';
-import { PRODUCT_STATUS, PRODUCT_STATUS_FILTER_ALL } from '../src/constants/index.js';
-import { UNKNOWN_ID, validProduct } from './helpers.js';
+import { ProductsService, statusForStock } from '../../src/services/products.service.js';
+import { PRODUCT_STATUS, PRODUCT_STATUS_FILTER_ALL } from '../../src/constants/index.js';
+import { UNKNOWN_ID, validProduct } from '../helpers/data.js';
 
 // Repository simulado: el service se prueba sin base de datos ni servidor HTTP.
 // Anota cada llamada para poder revisar qué le pidió el service.

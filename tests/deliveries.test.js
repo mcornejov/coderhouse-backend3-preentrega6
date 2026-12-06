@@ -4,7 +4,9 @@ import app from '../src/app.js';
 import OrderModel from '../src/models/order.model.js';
 import DeliveryModel from '../src/models/delivery.model.js';
 import { DELIVERY_STATUS, ORDER_STATUS } from '../src/constants/index.js';
-import { clearDatabase, expectError, UNKNOWN_ID } from './helpers.js';
+import { expectError } from './helpers/api.js';
+import { UNKNOWN_ID } from './helpers/data.js';
+import { clearDatabase } from './helpers/database.js';
 
 describe('API de pedidos y entregas (consulta)', () => {
   beforeEach(async () => {

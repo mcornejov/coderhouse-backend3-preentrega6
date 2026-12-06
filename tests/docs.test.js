@@ -12,15 +12,10 @@ import UserModel from '../src/models/user.model.js';
 import DeliveryModel from '../src/models/delivery.model.js';
 import { usersRepository } from '../src/repositories/users.repository.js';
 import { DELIVERY_STATUS, ORDER_STATUS, USER_ROLES } from '../src/constants/index.js';
-import {
-  captureLogs,
-  clearDatabase,
-  startServer,
-  UNKNOWN_ID,
-  validOrder,
-  validProduct,
-  validUser,
-} from './helpers.js';
+import { UNKNOWN_ID, validOrder, validProduct, validUser } from './helpers/data.js';
+import { clearDatabase } from './helpers/database.js';
+import { captureLogs } from './helpers/logs.js';
+import { startServer } from './helpers/server.js';
 
 const { version } = createRequire(import.meta.url)('../package.json');
 const SRC = fileURLToPath(new URL('../src/', import.meta.url));

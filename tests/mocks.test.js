@@ -13,7 +13,9 @@ import {
   USER_ROLES,
 } from '../src/constants/index.js';
 import { usersRepository } from '../src/repositories/users.repository.js';
-import { clearDatabase, expectError, startServer } from './helpers.js';
+import { expectError } from './helpers/api.js';
+import { clearDatabase } from './helpers/database.js';
+import { startServer } from './helpers/server.js';
 
 const contarDocumentos = async () => ({
   users: await UserModel.countDocuments(),

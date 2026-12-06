@@ -1,16 +1,16 @@
 import { expect } from 'chai';
-import { generateMockDriver, generateMockUser, generateMockUsers } from '../src/mocks/users.mock.js';
-import { generateMockOrder, generateMockOrders } from '../src/mocks/orders.mock.js';
-import { generateMockDelivery } from '../src/mocks/deliveries.mock.js';
+import { generateMockDriver, generateMockUser, generateMockUsers } from '../../src/mocks/users.mock.js';
+import { generateMockOrder, generateMockOrders } from '../../src/mocks/orders.mock.js';
+import { generateMockDelivery } from '../../src/mocks/deliveries.mock.js';
 import {
   DELIVERY_PRIORITY,
   DELIVERY_STATUS,
   MOCK_USER_PASSWORD,
   ORDER_STATUS,
   USER_ROLES,
-} from '../src/constants/index.js';
-import { isEmail } from '../src/utils/validators.js';
-import { UNKNOWN_ID } from './helpers.js';
+} from '../../src/constants/index.js';
+import { isEmail } from '../../src/utils/validators.js';
+import { UNKNOWN_ID } from '../helpers/data.js';
 
 describe('Generadores de datos falsos (sin base de datos)', () => {
   describe('usuarios', () => {

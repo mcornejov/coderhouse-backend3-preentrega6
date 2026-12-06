@@ -5,7 +5,9 @@ import DeliveryModel from '../src/models/delivery.model.js';
 import UserModel from '../src/models/user.model.js';
 import { deliveriesRepository } from '../src/repositories/deliveries.repository.js';
 import { DELIVERY_STATUS, ORDER_STATUS, USER_ROLES } from '../src/constants/index.js';
-import { clearDatabase, expectError, UNKNOWN_ID, validOrder, validUser } from './helpers.js';
+import { expectError } from './helpers/api.js';
+import { UNKNOWN_ID, validOrder, validUser } from './helpers/data.js';
+import { clearDatabase } from './helpers/database.js';
 
 async function crearUsuario(cambios) {
   const response = await request(app).post('/api/users').send(validUser(cambios));

@@ -4,7 +4,9 @@ import bcrypt from 'bcrypt';
 import app from '../src/app.js';
 import UserModel from '../src/models/user.model.js';
 import { USER_ROLES } from '../src/constants/index.js';
-import { clearDatabase, expectError, UNKNOWN_ID, validUser } from './helpers.js';
+import { expectError } from './helpers/api.js';
+import { UNKNOWN_ID, validUser } from './helpers/data.js';
+import { clearDatabase } from './helpers/database.js';
 
 const crearUsuario = async (cambios) =>
   (await request(app).post('/api/users').send(validUser(cambios))).body.payload;

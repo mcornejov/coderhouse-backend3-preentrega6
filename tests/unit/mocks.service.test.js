@@ -1,6 +1,6 @@
 import { expect } from 'chai';
-import { MocksService } from '../src/services/mocks.service.js';
-import { DELIVERY_STATUS, MOCK_LIMITS, ORDER_STATUS, USER_ROLES } from '../src/constants/index.js';
+import { MocksService } from '../../src/services/mocks.service.js';
+import { DELIVERY_STATUS, MOCK_LIMITS, ORDER_STATUS, USER_ROLES } from '../../src/constants/index.js';
 
 // Repositories simulados en memoria: el service se prueba sin base de datos.
 // `registro` anota el orden de las escrituras.

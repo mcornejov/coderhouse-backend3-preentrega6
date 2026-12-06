@@ -1,232 +1,311 @@
 import { expect } from 'chai';
 import fs from 'node:fs';
-import os from 'node:os';
+import http from 'node:http';
+import net from 'node:net';
 import path from 'node:path';
-import { Writable } from 'node:stream';
-import winston from 'winston';
-import { createLogger } from '../src/config/logger.config.js';
-import { logger as appLogger } from '../src/utils/logger.js';
-import { ENVIRONMENTS, LOG_LEVEL, LOG_LEVEL_PRIORITY } from '../src/constants/index.js';
-import { levelOf, LOG_LEVELS, LOG_LINE, waitFor } from './helpers.js';
+import request from 'supertest';
+import app from '../src/app.js';
+import UserModel from '../src/models/user.model.js';
+import DeliveryModel from '../src/models/delivery.model.js';
+import { ordersRepository } from '../src/repositories/orders.repository.js';
+import { ORDER_STATUS, USER_ROLES } from '../src/constants/index.js';
+import { UNKNOWN_ID, validOrder, validUser } from './helpers/data.js';
+import { clearDatabase } from './helpers/database.js';
+import { captureLogs, levelOf, LOG_LEVELS, LOG_LINE } from './helpers/logs.js';
+import { getFreePort, startServer, waitFor } from './helpers/server.js';
 
-/** Los loggers de prueba no escriben en la consola: no deben ensuciar la salida de la suite. */
-function silenciarConsola(logger) {
-  for (const transporte of logger.transports) {
-    if (transporte instanceof winston.transports.Console) transporte.silent = true;
-  }
-  return logger;
-}
+describe('Registro de eventos de la API', () => {
+  let logs;
 
-/** Agrega una salida en memoria y devuelve el arreglo donde quedan las líneas registradas. */
-function capturar(logger) {
-  const lineas = [];
-  const destino = new Writable({
-    write(chunk, _encoding, callback) {
-      lineas.push(String(chunk).trimEnd());
-      callback();
-    },
+  before(() => Promise.all([UserModel.init(), DeliveryModel.init()]));
+  beforeEach(async () => {
+    await clearDatabase();
+    logs = captureLogs();
   });
-  logger.add(new winston.transports.Stream({ stream: destino }));
-  return lineas;
-}
+  afterEach(() => logs.restore());
 
-const registrarTodos = (logger) => LOG_LEVELS.forEach((nivel) => logger[nivel](`mensaje ${nivel}`));
-const leer = (ruta) => (fs.existsSync(ruta) ? fs.readFileSync(ruta, 'utf8') : '');
+  const de = (level) => logs.registros.filter((registro) => registro.level === level);
+  const mensajes = (level) => de(level).map((registro) => registro.message);
+  /** El registro de la petición se escribe cuando la respuesta termina de enviarse. */
+  const esperarHttp = (texto) => waitFor(() => mensajes('http').some((mensaje) => mensaje.includes(texto)));
 
-describe('Logger (Winston)', () => {
-  let carpeta;
-  const creados = [];
+  describe('GET /loggerTest', () => {
+    it('responde 200 y genera un mensaje por cada nivel', async () => {
+      const response = await request(app).get('/loggerTest');
+      const deLaPrueba = logs.registros.filter(({ message }) => message.startsWith('Prueba del logger'));
 
-  /** Crea un logger que guarda sus archivos en la carpeta temporal de la prueba. */
-  function crear(environment, directory = carpeta) {
-    const logger = silenciarConsola(createLogger({ environment, directory }));
-    creados.push(logger);
-    return logger;
-  }
-
-  const hoy = () => {
-    const fecha = new Date();
-    const dos = (numero) => String(numero).padStart(2, '0');
-    return `${fecha.getFullYear()}-${dos(fecha.getMonth() + 1)}-${dos(fecha.getDate())}`;
-  };
-  const archivoDelDia = () => path.join(carpeta, `error-${hoy()}.log`);
-
-  beforeEach(() => {
-    carpeta = fs.mkdtempSync(path.join(os.tmpdir(), 'shipnow-logs-'));
+      expect(response.status).to.equal(200);
+      expect(response.body).to.deep.equal({ status: 'success', message: 'Logs generados correctamente' });
+      expect(deLaPrueba.map((registro) => registro.level)).to.deep.equal(LOG_LEVELS);
+      for (const { level, message } of deLaPrueba) expect(message).to.include(`nivel ${level}`);
+    });
   });
 
-  afterEach(async () => {
-    creados.splice(0).forEach((logger) => logger.close());
-    // El archivo de log se abre y se cierra de forma asíncrona: se le da un momento antes de
-    // borrar la carpeta, y el borrado reintenta si justo en ese instante aparece un archivo
-    await new Promise((resolve) => setTimeout(resolve, 20));
-    fs.rmSync(carpeta, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
-  });
+  describe('peticiones HTTP', () => {
+    it('cada petición queda con nivel http: método, ruta, status y duración', async () => {
+      await request(app).get('/api/products?status=all');
+      await request(app).get('/api/noexiste');
 
-  describe('niveles', () => {
-    it('define los seis niveles del proyecto, del más grave al más detallado', () => {
-      const ordenados = Object.entries(LOG_LEVEL_PRIORITY)
-        .sort(([, a], [, b]) => a - b)
-        .map(([nivel]) => nivel);
-
-      expect(ordenados).to.deep.equal(['fatal', 'error', 'warning', 'info', 'http', 'debug']);
-      expect(Object.values(LOG_LEVEL)).to.have.members(LOG_LEVELS);
-      expect(Object.isFrozen(LOG_LEVEL) && Object.isFrozen(LOG_LEVEL_PRIORITY)).to.equal(true);
+      expect(await esperarHttp('GET /api/noexiste 404')).to.equal(true);
+      expect(mensajes('http')).to.satisfy((lista) =>
+        lista.some((mensaje) => /^GET \/api\/products\?status=all 200 \d+ ms$/.test(mensaje)),
+      );
     });
 
-    it('expone un método por nivel', () => {
-      const logger = crear(ENVIRONMENTS.DEVELOPMENT);
-      for (const nivel of LOG_LEVELS) expect(logger[nivel], nivel).to.be.a('function');
+    it('nunca registra el cuerpo de la petición: ni la contraseña ni el email', async () => {
+      const usuario = validUser();
+      const creado = await request(app).post('/api/users').send(usuario);
+      // Tampoco cuando la petición termina en error: email repetido y JSON mal formado
+      const repetido = await request(app).post('/api/users').send(usuario);
+      const jsonRoto = await request(app)
+        .post('/api/users')
+        .set('Content-Type', 'application/json')
+        .send(`{"email":"${usuario.email}","password":"${usuario.password}"`);
+      await esperarHttp('POST /api/users 400');
+
+      const todo = JSON.stringify(logs.registros);
+      expect([creado.status, repetido.status, jsonRoto.status]).to.deep.equal([201, 409, 400]);
+      expect(todo).to.not.include(usuario.password);
+      expect(todo).to.not.include(usuario.email);
+      expect(mensajes('info')).to.deep.equal([`Usuario registrado: ${creado.body.payload._id} (rol user)`]);
     });
 
-    it('en desarrollo registra todos los niveles, desde debug', () => {
-      const logger = crear(ENVIRONMENTS.DEVELOPMENT);
-      const lineas = capturar(logger);
+    it('una petición que el cliente abandona también queda registrada, como abortada', async () => {
+      // Se usa un servidor real: supertest no permite cortar la conexión a mitad de la petición
+      const servidor = app.listen(0);
+      await new Promise((resolve) => servidor.once('listening', resolve));
+      const cuerpo = JSON.stringify(validUser({ email: 'abortada@test.com' }));
 
-      registrarTodos(logger);
+      try {
+        // Registrar un usuario tarda varios milisegundos (hash de la contraseña): se corta antes
+        const peticion = http.request({
+          port: servidor.address().port,
+          method: 'POST',
+          path: '/api/users?caso=abortada',
+          headers: { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(cuerpo) },
+        });
+        peticion.on('error', () => {});
+        peticion.end(cuerpo);
+        await waitFor(() => peticion.socket?.bytesWritten > 0);
+        peticion.destroy();
 
-      expect(lineas.map(levelOf)).to.deep.equal(LOG_LEVELS);
-    });
-
-    it('en producción registra desde info: no muestra debug ni http, y nunca calla error ni fatal', () => {
-      const logger = crear(ENVIRONMENTS.PRODUCTION);
-      const lineas = capturar(logger);
-
-      registrarTodos(logger);
-
-      expect(lineas.map(levelOf)).to.deep.equal(['info', 'warning', 'error', 'fatal']);
-    });
-
-    it('con un entorno desconocido se comporta como producción', () => {
-      for (const environment of [undefined, 'staging']) {
-        const logger = crear(environment);
-        const lineas = capturar(logger);
-
-        registrarTodos(logger);
-
-        expect(lineas.map(levelOf), String(environment)).to.deep.equal(['info', 'warning', 'error', 'fatal']);
+        expect(await esperarHttp('POST /api/users?caso=abortada abortada')).to.equal(true);
+      } finally {
+        await new Promise((resolve) => servidor.close(resolve));
+        // Aunque el cliente se haya ido, el servidor termina de registrar al usuario: se espera a
+        // que lo haga para que esa escritura no caiga en medio de la prueba siguiente
+        await waitFor(() => mensajes('info').some((mensaje) => mensaje.startsWith('Usuario registrado')));
       }
     });
   });
 
-  describe('formato', () => {
-    it('cada línea lleva fecha y hora, nivel entre corchetes alineado y mensaje', () => {
-      const logger = crear(ENVIRONMENTS.DEVELOPMENT);
-      const lineas = capturar(logger);
+  describe('errores', () => {
+    it('una ruta inexistente queda como warning', async () => {
+      await request(app).get('/api/noexiste');
 
-      logger.info('Servidor ShipNow escuchando en el puerto 8080');
-      logger.warning('Pedido sin repartidor asignado');
-      logger.error('Falló la creación del pedido');
-
-      expect(lineas[0]).to.match(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} \[info\] {4}Servidor ShipNow escuchando en el puerto 8080$/);
-      expect(lineas[1]).to.match(/ \[warning\] Pedido sin repartidor asignado$/);
-      expect(lineas[2]).to.match(/ \[error\] {3}Falló la creación del pedido$/);
+      expect(mensajes('warning')).to.deep.equal([
+        '404 ROUTE_NOT_FOUND en GET /api/noexiste: La ruta solicitada no existe',
+      ]);
+      expect(de('error')).to.be.empty;
     });
 
-    it('agrega la traza de un error en las líneas siguientes', () => {
-      const logger = crear(ENVIRONMENTS.DEVELOPMENT);
-      const lineas = capturar(logger);
+    it('un pedido no encontrado y una cantidad inválida de mocks quedan como warning', async () => {
+      await request(app).get(`/api/orders/${UNKNOWN_ID}`);
+      await request(app).post('/api/mocks/seed?qty=-5');
 
-      logger.error({ message: 'Falla inesperada', stack: 'Error: boom\n    at prueba.js:1:1' });
-
-      expect(lineas[0].split('\n')).to.have.length(3);
-      expect(lineas[0]).to.match(/ \[error\] {3}Falla inesperada\nError: boom\n {4}at prueba\.js:1:1$/);
+      expect(mensajes('warning')).to.have.length(2);
+      expect(mensajes('warning')[0]).to.include(`404 ORDER_NOT_FOUND en GET /api/orders/${UNKNOWN_ID}`);
+      expect(mensajes('warning')[1]).to.include('400 INVALID_MOCK_AMOUNT en POST /api/mocks/seed?qty=-5');
+      expect(de('error')).to.be.empty;
     });
 
-    it('conserva la traza aunque el mensaje traiga un "%" (por ejemplo, una URL codificada)', () => {
-      const logger = crear(ENVIRONMENTS.DEVELOPMENT);
-      const lineas = capturar(logger);
-
-      logger.error({
-        message: '500 DATABASE_ERROR en GET /api/orders?nombre=%c3%b1and%c3%ba&n=%d1: sin conexión',
-        stack: 'Error: sin conexión\n    at prueba.js:1:1',
-      });
-
-      expect(lineas[0]).to.include('/api/orders?nombre=%c3%b1and%c3%ba&n=%d1: sin conexión\nError: sin conexión');
-    });
-  });
-
-  describe('archivo de errores', () => {
-    it('guarda solo error y fatal, en un archivo con la fecha del día', async () => {
-      const logger = crear(ENVIRONMENTS.DEVELOPMENT);
-
-      registrarTodos(logger);
-      await waitFor(() => leer(archivoDelDia()).includes('mensaje fatal'));
-      const lineas = leer(archivoDelDia()).trimEnd().split('\n');
-
-      expect(lineas.map(levelOf)).to.deep.equal(['error', 'fatal']);
-      for (const linea of lineas) expect(linea).to.match(LOG_LINE);
-    });
-
-    it('en producción también se guardan, aunque la consola comience en info', async () => {
-      const logger = crear(ENVIRONMENTS.PRODUCTION);
-
-      registrarTodos(logger);
-      await waitFor(() => leer(archivoDelDia()).includes('mensaje fatal'));
-
-      expect(leer(archivoDelDia()).trimEnd().split('\n').map(levelOf)).to.deep.equal(['error', 'fatal']);
-    });
-
-    it('error.log apunta al archivo del día', async function () {
-      // Crear enlaces en Windows exige permisos especiales: allí se consulta el archivo con fecha
-      if (process.platform === 'win32') this.skip();
-      const logger = crear(ENVIRONMENTS.DEVELOPMENT);
-      const enlace = path.join(carpeta, 'error.log');
-
-      logger.error('visible desde el enlace');
-      await waitFor(() => leer(enlace).includes('visible desde el enlace'));
-
-      expect(fs.readlinkSync(enlace)).to.equal(`error-${hoy()}.log`);
-      expect(leer(enlace)).to.include('[error]   visible desde el enlace');
-    });
-
-    it('si la carpeta de logs no se puede usar, avisa una vez y sigue registrando en las demás salidas', async () => {
-      const ocupado = path.join(carpeta, 'ocupado');
-      fs.writeFileSync(ocupado, 'esto es un archivo, no una carpeta');
-      const logger = crear(ENVIRONMENTS.PRODUCTION, ocupado);
-      const lineas = capturar(logger);
-      const avisos = () => lineas.filter((linea) => linea.includes('El archivo de errores no está disponible'));
-
-      logger.error('primer error');
-      await waitFor(() => avisos().length > 0);
-      logger.error('segundo error');
-
-      expect(lineas.filter((linea) => levelOf(linea) === 'error')).to.have.length(2);
-      expect(avisos()).to.have.length(1);
-      expect(levelOf(avisos()[0])).to.equal('warning');
-    });
-
-    it('si el archivo falla dentro de una escritura, quien registra no recibe una excepción', () => {
-      const logger = crear(ENVIRONMENTS.PRODUCTION);
-      const lineas = capturar(logger);
-      const archivo = logger.transports.find((transporte) => transporte.logStream);
-      archivo.logStream.write = () => {
-        throw new Error('EACCES: sin permiso para crear el archivo del día');
+    it('una falla inesperada queda como error, con el mensaje original y la traza que el cliente no ve', async () => {
+      const original = ordersRepository.getAll;
+      ordersRepository.getAll = async () => {
+        throw new Error('conexión perdida con la base');
       };
 
-      expect(() => logger.error('error durante la rotación')).to.not.throw();
-      logger.info('la aplicación sigue');
+      let response;
+      try {
+        response = await request(app).get('/api/orders');
+      } finally {
+        ordersRepository.getAll = original;
+      }
 
-      expect(lineas.some((linea) => linea.includes('El archivo de errores no está disponible'))).to.equal(true);
-      expect(lineas.at(-1)).to.match(/ \[info\] {4}la aplicación sigue$/);
+      expect(response.status).to.equal(500);
+      expect(JSON.stringify(response.body)).to.not.include('conexión perdida');
+      expect(mensajes('error')).to.deep.equal([
+        '500 INTERNAL_SERVER_ERROR en GET /api/orders: conexión perdida con la base',
+      ]);
+      expect(de('error')[0].meta.stack).to.match(/^Error: conexión perdida con la base\n\s+at /);
+      expect(de('warning')).to.be.empty;
     });
   });
 
-  describe('entorno de pruebas', () => {
-    it('solo muestra lo fatal y no crea archivos', () => {
-      const directorio = path.join(carpeta, 'no-debe-crearse');
-      const logger = crear(ENVIRONMENTS.TEST, directorio);
-      const lineas = capturar(logger);
+  describe('operaciones importantes', () => {
+    const crearUsuario = async (cambios) =>
+      (await request(app).post('/api/users').send(validUser(cambios))).body.payload;
 
-      registrarTodos(logger);
+    it('crear un pedido, asignarle repartidor y cambiar su estado quedan como info', async () => {
+      const cliente = await crearUsuario();
+      const repartidor = await crearUsuario({ email: 'repartidor@test.com', role: USER_ROLES.DRIVER });
+      logs.registros.length = 0;
 
-      expect(lineas.map(levelOf)).to.deep.equal(['fatal']);
-      expect(fs.existsSync(directorio)).to.equal(false);
+      const pedido = (await request(app).post('/api/orders').send(validOrder(cliente._id))).body.payload;
+      const entrega = (
+        await request(app).post('/api/deliveries').send({ order: pedido._id, driver: repartidor._id })
+      ).body.payload;
+      await request(app).patch(`/api/orders/${pedido._id}/status`).send({ status: ORDER_STATUS.PICKED_UP });
+
+      expect(mensajes('info')).to.deep.equal([
+        `Pedido creado: ${pedido._id} (cliente ${cliente._id}, total 3990)`,
+        `Entrega ${entrega._id} asignada: pedido ${pedido._id}, repartidor ${repartidor._id}`,
+        `Pedido ${pedido._id}: estado assigned → picked_up`,
+      ]);
     });
 
-    it('el logger de la aplicación usa esa configuración durante la suite', () => {
-      expect(appLogger.level).to.equal('fatal');
-      for (const nivel of LOG_LEVELS) expect(appLogger[nivel], nivel).to.be.a('function');
+    it('un pedido rechazado no deja registro de creación', async () => {
+      await request(app).post('/api/orders').send(validOrder(UNKNOWN_ID));
+
+      expect(de('info')).to.be.empty;
+      expect(mensajes('warning')[0]).to.include('404 USER_NOT_FOUND en POST /api/orders');
+    });
+
+    it('la carga de datos de prueba queda como info y avisa las entregas sin repartidor', async () => {
+      // 10 usuarios traen 3 repartidores: de 5 entregas, 2 quedan sin asignar
+      await request(app).post('/api/mocks/generateData').send({ users: 10, orders: 6, deliveries: 5 });
+
+      expect(mensajes('info')).to.deep.equal(['Datos de prueba cargados: 10 users, 6 orders, 5 deliveries']);
+      expect(mensajes('warning')).to.deep.equal([
+        'Datos de prueba: 2 de 5 entregas quedaron sin repartidor asignado',
+      ]);
+    });
+
+    it('una vista previa de datos de prueba solo deja un registro de nivel debug', async () => {
+      await request(app).get('/api/mocks/users?qty=2');
+
+      expect(mensajes('debug')).to.deep.equal(['Datos de prueba: vista previa de 2 usuarios, sin guardar']);
+      expect(de('info')).to.be.empty;
+    });
+  });
+});
+
+describe('Registro con el servidor real', () => {
+  const lineasDe = (texto) => texto.split('\n').filter((linea) => LOG_LINE.test(linea));
+  const nivelDe = levelOf;
+  const archivoDeErrores = (servidor) => {
+    const [nombre] = fs.readdirSync(servidor.logsDir).filter((archivo) => /^error-\d{4}-\d{2}-\d{2}\.log$/.test(archivo));
+    return fs.readFileSync(path.join(servidor.logsDir, nombre), 'utf8');
+  };
+
+  describe('en desarrollo', () => {
+    let servidor;
+
+    before(async function () {
+      this.timeout(20000);
+      servidor = await startServer({ NODE_ENV: 'development' });
+    });
+    after(() => servidor?.stop());
+
+    it('al arrancar registra la conexión a MongoDB y el puerto, con fecha, nivel y mensaje', () => {
+      const lineas = lineasDe(servidor.stdout());
+
+      expect(lineas.some((linea) => / \[info\] {4}Conexión a MongoDB establecida/.test(linea))).to.equal(true);
+      expect(lineas.some((linea) => / \[info\] {4}Servidor ShipNow escuchando en el puerto \d+ \(development\)/.test(linea))).to.equal(true);
+    });
+
+    it('/loggerTest muestra los seis niveles en la consola y deja solo error y fatal en el archivo', async () => {
+      const response = await fetch(`${servidor.base}/loggerTest`);
+      await waitFor(() => servidor.stdout().includes('GET /loggerTest 200'));
+      await waitFor(() => archivoDeErrores(servidor).includes('nivel fatal'));
+
+      const consola = lineasDe(servidor.stdout() + servidor.stderr()).filter((linea) => linea.includes('Prueba del logger'));
+      const archivo = archivoDeErrores(servidor).trimEnd().split('\n');
+
+      expect(response.status).to.equal(200);
+      expect(consola.map(nivelDe)).to.have.members(LOG_LEVELS);
+      // error y fatal salen por la salida de errores; el resto, por la salida estándar
+      expect(lineasDe(servidor.stderr()).map(nivelDe)).to.deep.equal(['error', 'fatal']);
+      expect(archivo.map(nivelDe)).to.deep.equal(['error', 'fatal']);
+      expect(archivo[0]).to.match(/ \[error\] {3}Prueba del logger: mensaje de nivel error$/);
+      expect(servidor.stdout()).to.match(/ \[http\] {4}GET \/loggerTest 200 \d+ ms/);
+    });
+  });
+
+  describe('en producción', () => {
+    let servidor;
+
+    before(async function () {
+      this.timeout(20000);
+      servidor = await startServer({ NODE_ENV: 'production' });
+    });
+    after(() => servidor?.stop());
+
+    it('registra desde info: muestra el arranque y las advertencias, pero no las líneas http ni debug', async () => {
+      const response = await fetch(`${servidor.base}/api/noexiste`);
+      await waitFor(() => servidor.stdout().includes('ROUTE_NOT_FOUND'));
+
+      const niveles = lineasDe(servidor.stdout()).map(nivelDe);
+
+      expect(response.status).to.equal(404);
+      expect(niveles).to.include('info').and.include('warning');
+      expect(niveles).to.not.include('http').and.not.include('debug');
+      expect(servidor.stdout()).to.match(/ \[warning\] 404 ROUTE_NOT_FOUND en GET \/api\/noexiste/);
+      // Sin colores: en producción la salida va a un recolector de logs, no a una terminal
+      expect(servidor.stdout()).to.not.include('\u001b[');
+    });
+
+    it('/loggerTest deja pasar solo info, warning, error y fatal, y al archivo solo los dos últimos', async () => {
+      const response = await fetch(`${servidor.base}/loggerTest`);
+      await waitFor(() => archivoDeErrores(servidor).includes('nivel fatal'));
+
+      const consola = lineasDe(servidor.stdout() + servidor.stderr()).filter((linea) => linea.includes('Prueba del logger'));
+      const archivo = archivoDeErrores(servidor).trimEnd().split('\n').filter((linea) => linea.includes('Prueba del logger'));
+
+      expect(response.status).to.equal(200);
+      expect(consola.map(nivelDe)).to.have.members(['info', 'warning', 'error', 'fatal']);
+      expect(archivo.map(nivelDe)).to.deep.equal(['error', 'fatal']);
+    });
+  });
+
+  describe('si el puerto está ocupado', () => {
+    it('lo registra como fatal, no informa la conexión como perdida y termina con código 1', async function () {
+      this.timeout(20000);
+      const puerto = await getFreePort();
+      const ocupante = net.createServer().listen(puerto);
+      await new Promise((resolve) => ocupante.once('listening', resolve));
+      const servidor = await startServer({ NODE_ENV: 'production', PORT: String(puerto) });
+
+      try {
+        expect(await servidor.exited).to.equal(1);
+        expect(servidor.stderr()).to.match(/ \[fatal\] {3}No fue posible escuchar en el puerto \d+: listen EADDRINUSE/);
+        // La aplicación cerró la conexión a propósito: no es una pérdida de conexión
+        expect(servidor.stdout() + servidor.stderr()).to.not.include('Conexión a MongoDB perdida');
+        expect(archivoDeErrores(servidor).trimEnd().split('\n').map(nivelDe)).to.deep.equal(['fatal']);
+      } finally {
+        await servidor.stop();
+        await new Promise((resolve) => ocupante.close(resolve));
+      }
+    });
+  });
+
+  describe('si MongoDB no responde al arrancar', () => {
+    it('lo registra como fatal en la consola y en el archivo, y termina con código 1', async function () {
+      // El driver espera 5 segundos a la base antes de darse por vencido
+      this.timeout(20000);
+      const servidor = await startServer({
+        NODE_ENV: 'production',
+        MONGODB_URI: 'mongodb://127.0.0.1:1/shipnow',
+      });
+
+      try {
+        expect(await servidor.exited).to.equal(1);
+        expect(servidor.stdout()).to.not.include('escuchando');
+        expect(servidor.stderr()).to.match(/ \[fatal\] {3}No fue posible conectar a MongoDB/);
+        expect(archivoDeErrores(servidor)).to.match(/^\S+ \S+ \[fatal\] {3}No fue posible conectar a MongoDB/);
+      } finally {
+        await servidor.stop();
+      }
     });
   });
 });
