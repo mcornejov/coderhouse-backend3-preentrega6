@@ -14,6 +14,9 @@ logs/*
 *.log
 npm-debug.log*
 
+# Informe de cobertura de los tests (pnpm coverage)
+coverage/
+
 # Sistema operativo y editor
 .DS_Store
 Thumbs.db
