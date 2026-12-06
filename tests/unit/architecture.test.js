@@ -32,6 +32,14 @@ describe('Arquitectura por capas', () => {
     }
   });
 
+  it('app.js arma y exporta la aplicación sin abrir un puerto: solo server.js escucha', () => {
+    const escuchan = archivos.filter((archivo) => /\.listen\(/.test(archivo.contenido));
+    const app = archivos.find((archivo) => archivo.nombre === 'app.js');
+
+    expect(escuchan.map((archivo) => archivo.nombre)).to.deep.equal(['server.js']);
+    expect(app.contenido).to.match(/^export default app;$/m);
+  });
+
   it('process.env solo se lee en config/env.config.js', () => {
     const conProcessEnv = archivos
       .filter((archivo) => archivo.contenido.includes('process.env'))

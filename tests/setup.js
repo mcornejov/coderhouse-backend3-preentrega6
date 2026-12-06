@@ -9,28 +9,11 @@
 //                si se define MONGODB_URI_TEST (en el entorno o en .env.test), esa base
 import { fileURLToPath } from 'node:url';
 import dotenv from 'dotenv';
+import { assertTestDatabase } from './helpers/environment.js';
 
 const TEST_ENV_FILE = fileURLToPath(new URL('../.env.test', import.meta.url));
-const DATABASE_NAME = /^mongodb(?:\+srv)?:\/\/[^/]+\/([^/?]+)/;
 
 dotenv.config({ path: TEST_ENV_FILE, quiet: true });
-
-/**
- * La suite vacía las colecciones antes de cada grupo de tests y elimina la base al terminar:
- * solo acepta una base cuyo nombre diga que es de pruebas.
- * @param {string} uri
- * @returns {string} la misma URI, si es segura
- */
-function assertTestDatabase(uri) {
-  const nombre = uri.match(DATABASE_NAME)?.[1] ?? '';
-  if (!/test/i.test(nombre)) {
-    throw new Error(
-      'MONGODB_URI_TEST debe indicar una base cuyo nombre contenga "test" ' +
-        '(por ejemplo, mongodb://127.0.0.1:27017/shipnow_test): la suite borra todos sus datos.',
-    );
-  }
-  return uri;
-}
 
 const externalUri = process.env.MONGODB_URI_TEST?.trim();
 let mongod = null;
