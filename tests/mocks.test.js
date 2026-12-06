@@ -24,12 +24,7 @@ const contarDocumentos = async () => ({
 });
 const BASE_VACIA = { users: 0, orders: 0, deliveries: 0 };
 
-function esperarCantidadInvalida(response) {
-  expect(response.status).to.equal(400);
-  expect(response.body).to.have.all.keys('status', 'error', 'message');
-  expect(response.body.status).to.equal('error');
-  expect(response.body.error).to.equal('INVALID_MOCK_AMOUNT');
-}
+const esperarCantidadInvalida = (response) => expectError(response, 400, 'INVALID_MOCK_AMOUNT');
 
 describe('API de datos de prueba (/api/mocks)', () => {
   before(() => Promise.all([UserModel.init(), OrderModel.init(), DeliveryModel.init()]));

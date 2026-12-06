@@ -12,6 +12,7 @@ import UserModel from '../src/models/user.model.js';
 import DeliveryModel from '../src/models/delivery.model.js';
 import { usersRepository } from '../src/repositories/users.repository.js';
 import { DELIVERY_STATUS, ORDER_STATUS, USER_ROLES } from '../src/constants/index.js';
+import { expectError } from './helpers/api.js';
 import { UNKNOWN_ID, validOrder, validProduct, validUser } from './helpers/data.js';
 import { clearDatabase } from './helpers/database.js';
 import { captureLogs } from './helpers/logs.js';
@@ -66,7 +67,7 @@ const operationsOf = (spec) =>
     })),
   );
 
-describe('Documentación de la API (Swagger)', () => {
+describe('Documentación Swagger (/api/docs)', () => {
   let spec; // tal como la entrega la API
   let resolved; // la misma, con cada $ref reemplazado por su contenido
   let logs;
@@ -130,10 +131,7 @@ describe('Documentación de la API (Swagger)', () => {
         await request(app).post('/api/docs/'),
         await request(app).post('/api/docs.json'),
       ];
-      for (const response of casos) {
-        expect(response.status).to.equal(404);
-        expect(response.body.error).to.equal('ROUTE_NOT_FOUND');
-      }
+      for (const response of casos) expectError(response, 404, 'ROUTE_NOT_FOUND');
       // La página de ejemplo que trae la librería no queda expuesta
       const ejemplo = await request(app).get('/api/docs/index.html');
       expect(ejemplo.status).to.equal(302);

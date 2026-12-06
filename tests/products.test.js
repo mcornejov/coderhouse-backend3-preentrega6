@@ -10,7 +10,7 @@ import { clearDatabase } from './helpers/database.js';
 const crearProducto = async (cambios) =>
   (await request(app).post('/api/products').send(validProduct(cambios))).body.payload;
 
-describe('API de productos', () => {
+describe('API de productos (/api/products)', () => {
   beforeEach(clearDatabase);
 
   describe('POST /api/products', () => {

@@ -2,7 +2,7 @@ import { expect } from 'chai';
 import request from 'supertest';
 import app from '../src/app.js';
 
-describe('Aplicación', () => {
+describe('Aplicación: bienvenida, rutas inexistentes y peticiones mal formadas', () => {
   it('GET / responde con el mensaje de bienvenida', async () => {
     const response = await request(app).get('/');
 

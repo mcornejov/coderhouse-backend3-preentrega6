@@ -9,12 +9,13 @@ import UserModel from '../src/models/user.model.js';
 import DeliveryModel from '../src/models/delivery.model.js';
 import { ordersRepository } from '../src/repositories/orders.repository.js';
 import { ORDER_STATUS, USER_ROLES } from '../src/constants/index.js';
+import { createUser, expectError } from './helpers/api.js';
 import { UNKNOWN_ID, validOrder, validUser } from './helpers/data.js';
 import { clearDatabase } from './helpers/database.js';
 import { captureLogs, levelOf, LOG_LEVELS, LOG_LINE } from './helpers/logs.js';
 import { getFreePort, startServer, waitFor } from './helpers/server.js';
 
-describe('Registro de eventos de la API', () => {
+describe('Logger: /loggerTest y registro de eventos de la API', () => {
   let logs;
 
   before(() => Promise.all([UserModel.init(), DeliveryModel.init()]));
@@ -38,6 +39,15 @@ describe('Registro de eventos de la API', () => {
       expect(response.body).to.deep.equal({ status: 'success', message: 'Logs generados correctamente' });
       expect(deLaPrueba.map((registro) => registro.level)).to.deep.equal(LOG_LEVELS);
       for (const { level, message } of deLaPrueba) expect(message).to.include(`nivel ${level}`);
+    });
+
+    it('solo admite GET: con otro método responde 404 ROUTE_NOT_FOUND y no genera mensajes de prueba', async () => {
+      for (const method of ['post', 'put', 'delete']) {
+        expectError(await request(app)[method]('/loggerTest'), 404, 'ROUTE_NOT_FOUND');
+      }
+      expectError(await request(app).get('/loggerTest/otra'), 404, 'ROUTE_NOT_FOUND');
+
+      expect(logs.registros.filter(({ message }) => message.startsWith('Prueba del logger'))).to.be.empty;
     });
   });
 
@@ -143,12 +153,9 @@ describe('Registro de eventos de la API', () => {
   });
 
   describe('operaciones importantes', () => {
-    const crearUsuario = async (cambios) =>
-      (await request(app).post('/api/users').send(validUser(cambios))).body.payload;
-
     it('crear un pedido, asignarle repartidor y cambiar su estado quedan como info', async () => {
-      const cliente = await crearUsuario();
-      const repartidor = await crearUsuario({ email: 'repartidor@test.com', role: USER_ROLES.DRIVER });
+      const cliente = await createUser();
+      const repartidor = await createUser({ email: 'repartidor@test.com', role: USER_ROLES.DRIVER });
       logs.registros.length = 0;
 
       const pedido = (await request(app).post('/api/orders').send(validOrder(cliente._id))).body.payload;
@@ -190,7 +197,7 @@ describe('Registro de eventos de la API', () => {
   });
 });
 
-describe('Registro con el servidor real', () => {
+describe('Logger: registro con el servidor real', () => {
   const lineasDe = (texto) => texto.split('\n').filter((linea) => LOG_LINE.test(linea));
   const nivelDe = levelOf;
   const archivoDeErrores = (servidor) => {
