@@ -3,6 +3,7 @@ node_modules/
 
 # Variables de entorno (nunca versionar credenciales)
 .env
+.env.test
 
 # El proyecto fija sus versiones con pnpm-lock.yaml
 package-lock.json
