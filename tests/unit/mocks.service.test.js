@@ -96,7 +96,10 @@ describe('MocksService (sin base de datos)', () => {
     });
 
     it('la vista previa de repartidores solo trae repartidores, sin contraseña', () => {
-      for (const repartidor of crearService(fakeRepositories()).previewDrivers('8')) {
+      const repartidores = crearService(fakeRepositories()).previewDrivers('8');
+
+      expect(repartidores).to.have.length(8);
+      for (const repartidor of repartidores) {
         expect(repartidor.role).to.equal(USER_ROLES.DRIVER);
         expect(repartidor).to.not.have.property('password');
       }
@@ -111,7 +114,10 @@ describe('MocksService (sin base de datos)', () => {
     });
 
     it('los usuarios de la vista previa no traen contraseña', () => {
-      for (const usuario of crearService(fakeRepositories()).previewUsers('10')) {
+      const usuarios = crearService(fakeRepositories()).previewUsers('10');
+
+      expect(usuarios).to.have.length(10);
+      for (const usuario of usuarios) {
         expect(usuario).to.not.have.property('password');
       }
     });

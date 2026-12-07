@@ -79,7 +79,7 @@ describe('Documentación Swagger (/api/docs)', () => {
     logs = captureLogs();
   });
 
-  after(() => logs.restore());
+  after(() => logs?.restore());
 
   /** Comprueba que el status esté documentado para la operación y que el cuerpo cumpla su schema. */
   function expectDocumented(response, method, ruta) {

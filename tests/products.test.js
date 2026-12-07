@@ -7,8 +7,11 @@ import { expectError } from './helpers/api.js';
 import { UNKNOWN_ID, validProduct } from './helpers/data.js';
 import { clearDatabase } from './helpers/database.js';
 
-const crearProducto = async (cambios) =>
-  (await request(app).post('/api/products').send(validProduct(cambios))).body.payload;
+async function crearProducto(cambios) {
+  const response = await request(app).post('/api/products').send(validProduct(cambios));
+  expect(response.status).to.equal(201);
+  return response.body.payload;
+}
 
 describe('API de productos (/api/products)', () => {
   beforeEach(clearDatabase);

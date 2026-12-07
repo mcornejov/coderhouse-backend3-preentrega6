@@ -24,6 +24,8 @@ const contarDocumentos = async () => ({
 });
 const BASE_VACIA = { users: 0, orders: 0, deliveries: 0 };
 
+// Un usuario de vista previa no trae identificador ni contraseña: todavía no existe en la base
+const MOCK_USER_KEYS = ['firstName', 'lastName', 'email', 'role', 'isAvailable'];
 const esperarCantidadInvalida = (response) => expectError(response, 400, 'INVALID_MOCK_AMOUNT');
 
 describe('API de datos de prueba (/api/mocks)', () => {
@@ -42,7 +44,7 @@ describe('API de datos de prueba (/api/mocks)', () => {
         USER_ROLES.DRIVER,
       ]);
       for (const usuario of response.body.payload) {
-        expect(usuario).to.have.all.keys('firstName', 'lastName', 'email', 'role', 'isAvailable');
+        expect(usuario).to.have.all.keys(MOCK_USER_KEYS);
       }
       expect(await contarDocumentos()).to.deep.equal(BASE_VACIA);
     });
@@ -51,10 +53,12 @@ describe('API de datos de prueba (/api/mocks)', () => {
       const response = await request(app).get('/api/mocks/mockingusers');
 
       expect(response.status).to.equal(200);
+      expect(response.body).to.have.all.keys('status', 'payload');
+      expect(response.body.status).to.equal('success');
       expect(response.body.payload).to.have.length(50);
       for (const usuario of response.body.payload) {
+        expect(usuario).to.have.all.keys(MOCK_USER_KEYS);
         expect(Object.values(USER_ROLES)).to.include(usuario.role);
-        expect(usuario).to.not.have.property('password');
       }
       expect(await contarDocumentos()).to.deep.equal(BASE_VACIA);
     });
@@ -85,10 +89,11 @@ describe('API de datos de prueba (/api/mocks)', () => {
       const response = await request(app).get('/api/mocks/drivers?qty=4');
 
       expect(response.status).to.equal(200);
+      expect(response.body.status).to.equal('success');
       expect(response.body.payload).to.have.length(4);
       for (const repartidor of response.body.payload) {
+        expect(repartidor).to.have.all.keys(MOCK_USER_KEYS);
         expect(repartidor).to.include({ role: USER_ROLES.DRIVER, isAvailable: true });
-        expect(repartidor).to.not.have.property('password');
       }
       expect(await contarDocumentos()).to.deep.equal(BASE_VACIA);
     });
@@ -96,6 +101,7 @@ describe('API de datos de prueba (/api/mocks)', () => {
     it('sin qty, cada vista previa devuelve 50 elementos', async () => {
       for (const ruta of ['users', 'drivers', 'orders', 'deliveries']) {
         const response = await request(app).get(`/api/mocks/${ruta}`);
+        expect(response.status, ruta).to.equal(200);
         expect(response.body.payload, ruta).to.have.length(50);
       }
     });
@@ -104,6 +110,7 @@ describe('API de datos de prueba (/api/mocks)', () => {
       const response = await request(app).get('/api/mocks/deliveries?qty=10');
 
       expect(response.status).to.equal(200);
+      expect(response.body.status).to.equal('success');
       expect(response.body.payload).to.have.length(10);
       for (const entrega of response.body.payload) {
         expect(entrega).to.have.all.keys('order', 'driver', 'status', 'priority');
@@ -117,6 +124,9 @@ describe('API de datos de prueba (/api/mocks)', () => {
         esperarCantidadInvalida(await request(app).get(`/api/mocks/users?qty=${qty}`));
       }
       esperarCantidadInvalida(await request(app).get('/api/mocks/orders?qty=1&qty=2'));
+      for (const ruta of ['drivers', 'orders', 'deliveries', 'mockingusers', 'mockingorders']) {
+        esperarCantidadInvalida(await request(app).get(`/api/mocks/${ruta}?qty=0`));
+      }
     });
   });
 
@@ -134,8 +144,10 @@ describe('API de datos de prueba (/api/mocks)', () => {
     });
 
     it('los usuarios insertados quedan con la contraseña de prueba hasheada', async () => {
-      await request(app).post('/api/mocks/seed?qty=2');
+      expect((await request(app).post('/api/mocks/seed?qty=2')).status).to.equal(201);
       const usuarios = await UserModel.find().select('+password');
+
+      expect(usuarios).to.have.length(2);
 
       for (const usuario of usuarios) {
         expect(usuario.password).to.not.equal(MOCK_USER_PASSWORD);
@@ -185,8 +197,10 @@ describe('API de datos de prueba (/api/mocks)', () => {
     });
 
     it('cada pedido pertenece a un usuario que existe y tiene rol de cliente', async () => {
-      await cargar({ users: 10, orders: 20 });
+      expect((await cargar({ users: 10, orders: 20 })).status).to.equal(201);
       const pedidos = await OrderModel.find().populate('customer');
+
+      expect(pedidos).to.have.length(20);
 
       for (const pedido of pedidos) {
         expect(pedido.customer, 'cliente inexistente').to.not.equal(null);
@@ -197,8 +211,10 @@ describe('API de datos de prueba (/api/mocks)', () => {
     });
 
     it('cada entrega pertenece a un pedido distinto que existe y hereda su prioridad', async () => {
-      await cargar({ users: 10, orders: 8, deliveries: 8 });
+      expect((await cargar({ users: 10, orders: 8, deliveries: 8 })).status).to.equal(201);
       const entregas = await DeliveryModel.find().populate('order');
+
+      expect(entregas).to.have.length(8);
 
       for (const entrega of entregas) {
         expect(entrega.order, 'pedido inexistente').to.not.equal(null);
@@ -368,8 +384,10 @@ describe('API de datos de prueba (/api/mocks)', () => {
         ['POST', '/api/mocks/generateData'],
       ]) {
         const response = await fetch(base + ruta, { method });
+        const body = await response.json();
         expect(response.status, ruta).to.equal(404);
-        expect((await response.json()).error).to.equal('ROUTE_NOT_FOUND');
+        expect(body).to.have.all.keys('status', 'error', 'message');
+        expect(body).to.include({ status: 'error', error: 'ROUTE_NOT_FOUND' });
       }
 
       expect((await fetch(`${base}/api/products`)).status).to.equal(200);

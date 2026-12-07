@@ -224,7 +224,11 @@ describe('API de pedidos (/api/orders)', () => {
 
       const response = await changeOrderStatus(pedido._id, ORDER_STATUS.DELIVERED);
       expect(response.status).to.equal(200);
+      expect(response.body).to.have.all.keys('status', 'payload');
+      expect(response.body.status).to.equal('success');
+      expect(response.body.payload).to.have.all.keys(ORDER_KEYS);
       expect(response.body.payload).to.include({ _id: pedido._id, status: ORDER_STATUS.DELIVERED });
+      expect(response.body.payload.customer).to.have.all.keys(CUSTOMER_KEYS);
       expect((await DeliveryModel.findOne({ order: pedido._id })).status).to.equal(
         DELIVERY_STATUS.DELIVERED,
       );

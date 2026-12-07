@@ -1,6 +1,7 @@
 import { expect } from 'chai';
 import request from 'supertest';
 import app from '../src/app.js';
+import { expectError } from './helpers/api.js';
 
 describe('Aplicación: bienvenida, rutas inexistentes y peticiones mal formadas', () => {
   it('GET / responde con el mensaje de bienvenida', async () => {
@@ -29,9 +30,7 @@ describe('Aplicación: bienvenida, rutas inexistentes y peticiones mal formadas'
   it('una URL mal codificada responde 400 y no un error interno', async () => {
     const response = await request(app).get('/api/products/%E0%A4%A');
 
-    expect(response.status).to.equal(400);
-    expect(response.body.status).to.equal('error');
-    expect(response.body.error).to.equal('BAD_REQUEST');
+    expectError(response, 400, 'BAD_REQUEST');
   });
 
   it('un cuerpo con una codificación no soportada responde 415 y no un error interno', async () => {
@@ -55,8 +54,7 @@ describe('Aplicación: bienvenida, rutas inexistentes y peticiones mal formadas'
       .set('Content-Encoding', 'gzip')
       .send('{"name":"Caja","price":1}');
 
-    expect(response.status).to.equal(400);
-    expect(response.body.error).to.equal('BAD_REQUEST');
+    expectError(response, 400, 'BAD_REQUEST');
   });
 
   it('no anuncia la tecnología del servidor en las cabeceras', async () => {
