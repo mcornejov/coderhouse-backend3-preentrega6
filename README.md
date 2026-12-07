@@ -1,13 +1,15 @@
-# ShipNow API · Pre-entrega 5
+# ShipNow API · Pre-entrega 6
 
 **ShipNow** es una API REST para una plataforma de logística, desarrollada desde cero con Node.js,
 Express y MongoDB para el curso Programación Backend III de Coderhouse.
 
-Esta entrega incorpora la **documentación con Swagger / OpenAPI**: una página interactiva en
-`/api/docs` desde la que se puede consultar y probar cada endpoint, con schemas reutilizables y los
-errores reales que devuelve la API.
+Esta entrega incorpora el **testing funcional con Mocha, Chai y Supertest**: una suite que ejercita
+los endpoints principales por HTTP en un entorno de pruebas separado del de desarrollo y que, en
+cada caso, valida el status y la estructura de la respuesta, tanto cuando la operación resulta como
+cuando debe fallar.
 
-Se construye sobre la [pre-entrega 4](https://github.com/mcornejov/coderhouse-backend3-preentrega4)
+Se construye sobre la [pre-entrega 5](https://github.com/mcornejov/coderhouse-backend3-preentrega5)
+(documentación con Swagger), la [pre-entrega 4](https://github.com/mcornejov/coderhouse-backend3-preentrega4)
 (logging con Winston), la [pre-entrega 3](https://github.com/mcornejov/coderhouse-backend3-preentrega3)
 (manejo centralizado de errores), la
 [pre-entrega 2](https://github.com/mcornejov/coderhouse-backend3-preentrega2) (mocks, pedidos y
@@ -17,12 +19,20 @@ configuración de entorno y constantes).
 ## Contenido
 
 - [Cómo correr el proyecto](#cómo-correr-el-proyecto)
+- [Testing](#testing)
+  - [Herramientas](#herramientas)
+  - [Cómo ejecutar los tests](#cómo-ejecutar-los-tests)
+  - [Entorno de testing y variables de entorno](#entorno-de-testing-y-variables-de-entorno)
+  - [Base de datos de testing](#base-de-datos-de-testing)
+  - [Módulos cubiertos](#módulos-cubiertos)
+  - [Casos exitosos y casos de error](#casos-exitosos-y-casos-de-error)
+  - [Datos de prueba y limpieza](#datos-de-prueba-y-limpieza)
+  - [Coherencia con Swagger](#coherencia-con-swagger)
+  - [Organización de los tests](#organización-de-los-tests)
 - [Documentación con Swagger](#documentación-con-swagger)
-- [Cómo probar los endpoints desde Swagger](#cómo-probar-los-endpoints-desde-swagger)
 - [Logging](#logging)
 - [Manejo de errores](#manejo-de-errores)
 - [Arquitectura por capas](#arquitectura-por-capas)
-- [Tests](#tests)
 
 ## Cómo correr el proyecto
 
@@ -31,16 +41,17 @@ instalado, puedes levantar uno en un contenedor:
 `docker run -d --name shipnow-mongo -p 27017:27017 docker.io/library/mongo:8`.
 
 ```bash
-git clone https://github.com/mcornejov/coderhouse-backend3-preentrega5.git
-cd coderhouse-backend3-preentrega5
+git clone https://github.com/mcornejov/coderhouse-backend3-preentrega6.git
+cd coderhouse-backend3-preentrega6
 
 pnpm install          # también funciona con: npm install
 cp .env.example .env  # y ajusta los valores si hace falta
 pnpm start            # o: npm start
 ```
 
-El servidor queda en `http://localhost:8080` (o el puerto definido en `PORT`). `pnpm dev` lo reinicia
-al guardar cambios y `pnpm test` ejecuta los tests.
+El servidor queda en `http://localhost:8080` (o el puerto definido en `PORT`) y `pnpm dev` lo
+reinicia al guardar cambios. Para correr los tests no hace falta nada de esto: basta con
+`pnpm install` y `pnpm test` (ver [Testing](#testing)).
 
 ### Variables de entorno
 
@@ -56,132 +67,199 @@ Las tres son obligatorias. [`.env.example`](.env.example) trae valores de uso lo
 `.env`, valida las variables y exporta un objeto `config` congelado. Si falta una variable o tiene un
 valor inválido, la aplicación informa qué corregir, no arranca y termina con código de salida 1.
 
-## Documentación con Swagger
+## Testing
 
-### Cómo acceder
+### Herramientas
 
-Con el servidor levantado (`pnpm start`):
-
-| Ruta | Qué muestra |
+| Herramienta | Para qué se usa |
 |---|---|
-| <http://localhost:8080/api/docs> | **Swagger UI**: la documentación interactiva, con el botón *Try it out* para ejecutar cada endpoint |
-| <http://localhost:8080/api/docs.json> | La misma especificación OpenAPI 3 en JSON, para importarla en otras herramientas |
+| **Mocha** | Organiza y ejecuta los tests: `describe` por recurso y por endpoint, `it` por caso, y los hooks `before`, `beforeEach` y `after` |
+| **Chai** | Las validaciones (`expect`) sobre el status y el cuerpo de cada respuesta |
+| **Supertest** | Las peticiones HTTP contra la aplicación, sin levantar el servidor |
+| `mongodb-memory-server` | La base de datos de pruebas: un MongoDB real, en memoria |
+| `ajv` y `@apidevtools/swagger-parser` | Comparan las respuestas reales con lo que promete la documentación de Swagger |
+| `c8` | Informe de cobertura (opcional, `pnpm coverage`) |
 
-Las pruebas de *Try it out* se envían al mismo servidor que sirve la página, así que funcionan con
-cualquier dirección o puerto con que se haya abierto.
+La aplicación está separada del arranque del servidor: [`src/app.js`](src/app.js) arma y exporta la
+app de Express sin abrir un puerto, y [`src/server.js`](src/server.js) es el único archivo que
+conecta a la base y llama a `listen`. Por eso los tests la importan directamente:
 
-### Qué está documentado
+```js
+import request from 'supertest';
+import app from '../src/app.js';
 
-Los 27 endpoints de la API, agrupados por módulo (tag):
-
-| Tag | Endpoints |
-|---|---|
-| **Users** | `GET /api/users` · `POST /api/users` · `GET`, `PUT` y `DELETE /api/users/{uid}` |
-| **Orders** | `GET /api/orders` · `POST /api/orders` · `GET /api/orders/{oid}` · `PATCH /api/orders/{oid}/status` |
-| **Deliveries** | `GET /api/deliveries` · `POST /api/deliveries` · `GET /api/deliveries/{did}` |
-| **Products** | `GET /api/products` · `POST /api/products` · `GET`, `PUT` y `DELETE /api/products/{pid}` |
-| **Mocks** | `GET /api/mocks/users`, `/drivers`, `/orders`, `/deliveries`, `/mockingusers` y `/mockingorders` · `POST /api/mocks/seed` · `POST /api/mocks/generateData` |
-| **Logger** | `GET /loggerTest`, descrito como herramienta de validación y no como funcionalidad de negocio |
-| **General** | `GET /` (bienvenida) |
-
-Cada endpoint indica método, ruta, descripción, parámetros de ruta y de consulta, cuerpo esperado,
-respuesta exitosa con un ejemplo y cada respuesta de error con el código que la API devuelve de
-verdad. La descripción general explica el formato de las respuestas y los errores comunes a todos
-los endpoints (ruta inexistente, JSON inválido, cuerpo demasiado grande). La API no tiene
-autenticación, así que no se documenta ningún error 401.
-
-### Schemas reutilizables
-
-Están en `components` y los endpoints los referencian con `$ref` en vez de repetirlos:
-
-| Para | Schemas |
-|---|---|
-| Usuario | `User`, `UserInput`, `UserUpdate`, `UserSummary` |
-| Pedido e item | `Order`, `OrderItem`, `OrderInput`, `OrderStatusUpdate`, `OrderSummary` |
-| Entrega | `Delivery`, `DeliveryInput` |
-| Producto | `Product`, `ProductInput`, `ProductUpdate` |
-| Datos de prueba | `MockUser`, `MockOrder`, `MockDelivery`, `MockAmounts`, `MockLoadSummary` |
-| Respuesta exitosa | `SuccessResponse` (`{ status, payload }`) y `MessageResponse` (`{ status, message }`) |
-| Respuesta de error | `ErrorResponse` (`{ status, error, message }`) |
-
-También son reutilizables `ObjectId`, los valores permitidos (`UserRole`, `OrderStatus`,
-`DeliveryStatus`, `Priority`, `ProductStatus`), las envolturas que combinan `SuccessResponse` con
-cada entidad (`UserResponse`, `UserListResponse`, …), los parámetros (`UserId`, `OrderId`, …), las
-respuestas de error que se repiten (`InvalidId`, `ServerError`, …) y los ejemplos de error, que usan
-los códigos del diccionario de errores.
-
-### Cómo está organizada
-
-La configuración de Swagger está separada de las rutas: los routers no contienen documentación y
-[`src/app.js`](src/app.js) solo monta lo que el módulo de documentación exporta.
-
-| Archivo | Contenido |
-|---|---|
-| [`src/docs/swagger.config.js`](src/docs/swagger.config.js) | Información general (nombre, versión, descripción y propósito, servidor local), tags y armado de la especificación con `swagger-jsdoc` |
-| [`src/docs/schemas.yaml`](src/docs/schemas.yaml) | Schemas, parámetros, respuestas y ejemplos de error reutilizables |
-| `src/docs/users.yaml`, `orders.yaml`, `deliveries.yaml`, `products.yaml`, `mocks.yaml`, `logger.yaml`, `general.yaml` | Los endpoints de cada módulo |
-
-La interfaz se sirve con `swagger-ui-express`. La versión que muestra es la de `package.json`, y como
-servidores declara el propio (una URL relativa) y el local con el puerto de `PORT`. Una dependencia
-de Swagger UI trae un script de instalación que envía estadísticas de uso: el proyecto lo deja
-desactivado (`scarfSettings` en `package.json` y `allowBuilds` en `pnpm-workspace.yaml`).
-
-### La documentación refleja la API real
-
-Una documentación desactualizada confunde más de lo que ayuda, así que
-[`tests/docs.api.test.js`](tests/docs.api.test.js) la compara con la API en cada ejecución:
-
-- La especificación es OpenAPI 3 válida y todas sus referencias existen.
-- Las rutas documentadas son exactamente las que declaran los routers: ni falta ni sobra ninguna.
-- Cada error documentado (salvo las fallas internas del servidor, que no se pueden provocar desde
-  fuera) se reproduce con una petición real y debe responder con ese status, ese código
-  ([`src/errors/dictionary.js`](src/errors/dictionary.js)) y el formato de error común. Si se
-  documenta un error sin su caso de prueba, el test falla.
-- Las respuestas exitosas reales se validan contra el schema de su endpoint, sin aceptar campos sin
-  documentar, y los cuerpos de ejemplo se envían tal cual para comprobar que la API los acepta.
-
-Con `NODE_ENV=production` el router de datos de prueba no se monta; por eso, en ese entorno el tag
-**Mocks**, sus rutas y sus schemas tampoco aparecen en la documentación.
-
-## Cómo probar los endpoints desde Swagger
-
-En <http://localhost:8080/api/docs>, cada endpoint se despliega con un clic; *Try it out* habilita
-sus campos y *Execute* envía la petición y muestra el status y la respuesta. Un recorrido que pasa
-por los módulos principales, sobre una base de datos vacía:
-
-1. **Mocks → `POST /api/mocks/seed`** con `qty` = `10`. Responde `201` con
-   `{ "insertados": 10, "coleccion": "users" }`: 7 clientes y 3 repartidores.
-2. **Users → `GET /api/users`** con `role` = `user` y luego con `role` = `driver`. Copia el `_id` de
-   un cliente y el de un repartidor.
-3. **Orders → `POST /api/orders`**: reemplaza `customer` en el cuerpo de ejemplo por el `_id` del
-   cliente. Responde `201` con el pedido en estado `created` y su `total` calculado. Copia su `_id`.
-4. **Deliveries → `POST /api/deliveries`** con el `_id` del pedido en `order` y el del repartidor en
-   `driver`. Responde `201`: la entrega queda `assigned` y el pedido también.
-5. **Orders → `PATCH /api/orders/{oid}/status`** con `{ "status": "picked_up" }`. Responde `200`.
-
-Para ver los errores documentados, sobre los mismos datos:
-
-| Prueba | Respuesta |
-|---|---|
-| `PATCH /api/orders/{oid}/status` con `{ "status": "on_the_way" }` | `400 INVALID_ORDER_STATUS` |
-| El mismo endpoint con `{ "status": "delivered" }` (el pedido está `picked_up`) | `409 INVALID_STATUS_TRANSITION` |
-| `POST /api/deliveries` otra vez con el mismo pedido | `409 DELIVERY_ALREADY_ASSIGNED` |
-| `GET /api/orders/{oid}` con `665f4d0a8f9a1b001234abcd` | `404 ORDER_NOT_FOUND` |
-| `POST /api/mocks/generateData` con `{ "users": -5 }` | `400 INVALID_MOCK_AMOUNT` |
-| `DELETE /api/users/{uid}` con el `_id` del cliente | `409 USER_HAS_RELATED_DATA` |
-
-Swagger UI valida en el navegador los parámetros de ruta y de consulta (el formato del identificador,
-el rango de `qty`): si no cumplen, marca el campo en rojo y no envía la petición. Para ver cómo
-responde la API en esos casos hay que llamarla sin la interfaz:
-
-```bash
-curl http://localhost:8080/api/orders/abc                   # 400 INVALID_ID
-curl -X POST "http://localhost:8080/api/mocks/seed?qty=-5"  # 400 INVALID_MOCK_AMOUNT
+const response = await request(app).get('/api/orders');
 ```
 
-**Logger → `GET /loggerTest`** responde `200` y deja en la consola del servidor un mensaje por cada
-nivel que el entorno registra: los seis con `NODE_ENV=development` y cuatro, desde `info`, con
-`production`.
+### Cómo ejecutar los tests
+
+```bash
+pnpm install   # o: npm install
+pnpm test      # o: npm test
+```
+
+No hace falta tener MongoDB instalado, crear un archivo `.env` ni levantar el servidor. La primera
+ejecución descarga el binario de MongoDB que usa la base en memoria, así que esa vez necesita
+conexión a internet y demora un poco más. La suite completa termina con `299 passing`.
+
+| Comando | Qué ejecuta |
+|---|---|
+| `pnpm test` | Toda la suite |
+| `pnpm test:api` | Solo los tests funcionales: los que llaman a los endpoints (`tests/*.test.js`) |
+| `pnpm test:unit` | Solo las pruebas sin HTTP (`tests/unit/`) |
+| `pnpm coverage` | Toda la suite y, al final, la cobertura por archivo de `src/` |
+| `pnpm exec mocha tests/orders.test.js` | Un solo archivo |
+
+Con npm: `npm test`, `npm run test:api`, `npm run test:unit`, `npm run coverage` y
+`npx mocha tests/orders.test.js`.
+
+### Entorno de testing y variables de entorno
+
+Los tests no usan el entorno de desarrollo. [`.mocharc.json`](.mocharc.json) hace que Mocha cargue
+[`tests/setup.js`](tests/setup.js) antes que cualquier test, y ese archivo define las variables de
+la aplicación para la suite:
+
+| Variable | Valor durante los tests | Quién la define |
+|---|---|---|
+| `NODE_ENV` | `test` | `tests/setup.js` |
+| `PORT` | `8081` (los tests no lo abren: importan la app o piden un puerto libre al sistema) | `tests/setup.js` |
+| `MONGODB_URI` | La URI de la base de pruebas | `tests/setup.js` |
+| `MONGODB_URI_TEST` | Opcional. Solo si quieres usar tu propio MongoDB de pruebas | Tú, en `.env.test` |
+
+**No hay que definir ninguna variable para correr los tests.** Como `tests/setup.js` las fija antes
+de que se cargue la configuración, el archivo `.env` de desarrollo no influye: aunque exista y
+apunte a la base de desarrollo, la suite no la toca.
+
+Con `NODE_ENV=test` el logger solo muestra el nivel `fatal` y no escribe archivos, así que la suite
+no llena la salida de mensajes ni la carpeta `logs/`. Los datos de prueba (`/api/mocks`) siguen
+disponibles: solo se desactivan en `production`.
+
+### Base de datos de testing
+
+La suite sí usa una base de datos, pero está separada de la de desarrollo y no hay que crearla:
+
+- **Por defecto**, `mongodb-memory-server` levanta un MongoDB en memoria con la base
+  `shipnow_test`. Se crea al comenzar la suite y se descarta al terminar.
+- **Opcionalmente**, la suite puede correr contra tu propio MongoDB. Copia
+  [`.env.test.example`](.env.test.example) como `.env.test` y define
+  `MONGODB_URI_TEST=mongodb://127.0.0.1:27017/shipnow_test`. El nombre de la base debe contener
+  `test`: si no, la suite no parte, porque borra todos los datos de la base que usa. Al terminar
+  elimina esa base, así que tampoco deja datos ahí.
+
+### Módulos cubiertos
+
+Cada archivo de `tests/` cubre un recurso, con un `describe` por endpoint:
+
+| Módulo | Archivo | Endpoints |
+|---|---|---|
+| Usuarios | [`tests/users.test.js`](tests/users.test.js) | `GET /api/users` · `GET /api/users/:uid` · `POST /api/users` · `PUT` y `DELETE /api/users/:uid` |
+| Pedidos | [`tests/orders.test.js`](tests/orders.test.js) | `GET /api/orders` · `POST /api/orders` · `GET /api/orders/:oid` |
+| Estados | [`tests/orders.test.js`](tests/orders.test.js) | `PATCH /api/orders/:oid/status` |
+| Entregas | [`tests/deliveries.test.js`](tests/deliveries.test.js) | `GET /api/deliveries` · `GET /api/deliveries/:did` · `POST /api/deliveries` |
+| Mocks | [`tests/mocks.test.js`](tests/mocks.test.js) | `GET /api/mocks/users`, `/drivers`, `/orders`, `/deliveries`, `/mockingusers` y `/mockingorders` · `POST /api/mocks/seed` · `POST /api/mocks/generateData` |
+| Logger | [`tests/logger.test.js`](tests/logger.test.js) | `GET /loggerTest`, además del registro de peticiones, errores y arranque |
+| Swagger | [`tests/docs.test.js`](tests/docs.test.js) | `GET /api/docs` · `GET /api/docs.json` |
+| Productos | [`tests/products.test.js`](tests/products.test.js) | `GET /api/products` · `POST /api/products` · `GET`, `PUT` y `DELETE /api/products/:pid` |
+| General | [`tests/app.test.js`](tests/app.test.js) | `GET /`, rutas inexistentes y peticiones mal formadas |
+
+`tests/unit/` suma las pruebas que no pasan por HTTP: services con repositories simulados,
+generadores de datos falsos, configuración de entorno, logger, diccionario de errores y reglas de
+dependencia entre capas. `pnpm coverage` informa la cobertura por archivo; en esta entrega la suite
+recorre el 98,9 % de las líneas de `src/`.
+
+### Casos exitosos y casos de error
+
+Cada endpoint de la lista tiene al menos un test de éxito y uno de error:
+
+| Endpoint | Caso exitoso | Casos de error |
+|---|---|---|
+| `GET /api/users` | `200` con los usuarios creados, sus campos y sin contraseña; filtro `?role=` | `400 INVALID_USER_ROLE` (rol inexistente) |
+| `GET /api/orders` | `200` con los pedidos, sus items, su total y el resumen del cliente; filtro `?status=` | `400 INVALID_ORDER_STATUS` (estado inexistente) |
+| `POST /api/orders` | `201` con el pedido en `created` y el total calculado; queda guardado | `400 ORDER_ITEMS_REQUIRED` y `400 VALIDATION_ERROR` (datos incompletos) · `404 USER_NOT_FOUND` · `400 INVALID_USER_ROLE` |
+| `GET /api/orders/:oid` | `200` con el pedido y el resumen de su cliente | `404 ORDER_NOT_FOUND` · `400 INVALID_ID` |
+| `PATCH /api/orders/:oid/status` | `200` en cada paso del ciclo hasta `delivered`; la entrega se actualiza y el repartidor queda libre | `400 INVALID_ORDER_STATUS` (estado inválido) · `409 INVALID_STATUS_TRANSITION` · `409 ORDER_ALREADY_DELIVERED` · `409 ORDER_ALREADY_CANCELLED` · `404 ORDER_NOT_FOUND` |
+| `GET /api/mocks/…` | `200` con la cantidad pedida (50 en `/mockingusers`), sin guardar nada | `400 INVALID_MOCK_AMOUNT` (cantidad inválida) |
+| `POST /api/mocks/seed` y `/generateData` | `201` con el resumen de lo insertado; los datos quedan en la base con sus relaciones | `400 INVALID_MOCK_AMOUNT` sin insertar nada · `500 MOCK_GENERATION_ERROR` |
+| `GET /loggerTest` | `200` con `Logs generados correctamente` y un mensaje por cada nivel | `404 ROUTE_NOT_FOUND` con un método que no es `GET` |
+| `GET /api/docs` | `200` con la página de Swagger UI; `/api/docs.json` con la especificación | `404 ROUTE_NOT_FOUND` para otra ruta u otro método bajo `/api/docs` |
+| Ruta inexistente | No aplica | `404 ROUTE_NOT_FOUND` |
+
+Ningún test se queda en "respondió": los de éxito comprueban `status: 'success'`, los campos
+exactos del `payload` (`have.all.keys`) y sus valores importantes; los de error pasan por una única
+comprobación del formato definido en el módulo de errores,
+[`expectError`](tests/helpers/api.js):
+
+```js
+export function expectError(response, statusCode, code) {
+  expect(response.status).to.equal(statusCode);
+  expect(response.body).to.have.all.keys('status', 'error', 'message');
+  expect(response.body.status).to.equal('error');
+  expect(response.body.error).to.equal(code);
+  expect(response.body.message).to.be.a('string').that.is.not.empty;
+}
+```
+
+### Datos de prueba y limpieza
+
+- **Datos controlados.** Ningún test depende de datos cargados a mano. Los valores de partida están
+  en [`tests/helpers/data.js`](tests/helpers/data.js) (`validUser`, `validOrder`, `validProduct`) y
+  cada test crea por la API lo que necesita, en el orden en que lo haría un cliente: primero el
+  usuario, después su pedido, después la asignación del repartidor (`createUser`, `createOrder` y
+  `assignDriver` en [`tests/helpers/api.js`](tests/helpers/api.js)). Los tests de mocks usan el
+  propio módulo de mocks y comprueban cantidades, relaciones y valores permitidos, que no dependen
+  de los datos aleatorios que genera.
+- **Limpieza.** Cada grupo de tests que escribe en la base la vacía en su `beforeEach`
+  ([`clearDatabase`](tests/helpers/database.js)), de modo que todo test parte de una base vacía.
+  Los hooks globales de `tests/setup.js` conectan una vez al comenzar (`beforeAll`) y, al terminar
+  (`afterAll`), eliminan la base, cierran la conexión y detienen el MongoDB en memoria.
+- **Resultado.** Ningún test depende de lo que dejó otro ni del orden: cada archivo pasa por
+  separado y la suite se puede repetir las veces que se quiera sin limpiar nada a mano.
+
+### Coherencia con Swagger
+
+[`tests/docs.test.js`](tests/docs.test.js) compara la documentación con la API en cada ejecución:
+
+- Cada error documentado en Swagger (salvo las fallas internas del servidor, que no se pueden
+  provocar desde fuera) se reproduce con una petición real y debe responder con ese status, ese
+  código y el formato de error común. Documentar un error sin su caso de prueba hace fallar el test.
+- Las respuestas exitosas reales se validan contra el schema de su endpoint, sin aceptar campos
+  sin documentar.
+- Las rutas documentadas son exactamente las que declaran los routers.
+
+### Organización de los tests
+
+```text
+tests/
+├── setup.js               entorno de pruebas y hooks globales
+├── helpers/
+│   ├── api.js             peticiones de preparación (createUser, createOrder…) y expectError
+│   ├── data.js            datos válidos de partida
+│   ├── database.js        clearDatabase
+│   ├── environment.js     resguardo de la base de pruebas
+│   ├── logs.js            captura de lo que registra el logger
+│   └── server.js          servidor real en otro proceso, para probar arranque y producción
+├── app.test.js            ┐
+├── users.test.js          │
+├── orders.test.js         │
+├── deliveries.test.js     │ tests funcionales: un archivo por recurso
+├── products.test.js       │
+├── mocks.test.js          │
+├── logger.test.js         │
+├── docs.test.js           ┘
+└── unit/                  pruebas sin HTTP
+```
+
+## Documentación con Swagger
+
+Con el servidor levantado, <http://localhost:8080/api/docs> muestra Swagger UI, con el botón
+*Try it out* para ejecutar cada endpoint, y <http://localhost:8080/api/docs.json> entrega la misma
+especificación OpenAPI 3 en JSON. Están documentados los 27 endpoints, agrupados en los tags
+**Users**, **Orders**, **Deliveries**, **Products**, **Mocks**, **Logger** y **General**, con
+schemas reutilizables y los errores que la API devuelve de verdad. La configuración está en
+[`src/docs/swagger.config.js`](src/docs/swagger.config.js) y los endpoints de cada módulo en un
+archivo YAML de [`src/docs/`](src/docs). El detalle y un recorrido para probar los endpoints desde
+la interfaz están en el
+[README de la pre-entrega 5](https://github.com/mcornejov/coderhouse-backend3-preentrega5#documentación-con-swagger).
 
 ## Logging
 
@@ -229,23 +307,6 @@ delega; el service valida y aplica las reglas de negocio; el repository es la ú
 modelos. Además: `src/config/` (entorno, conexión y logger), `src/constants/`, `src/docs/`
 (documentación), `src/errors/`, `src/middlewares/`, `src/mocks/` y `src/utils/`.
 
-[`tests/architecture.test.js`](tests/architecture.test.js) lee el código fuente y falla si un
-controller importa un repository, si un service usa `req` o `res`, si la documentación se mezcla
-con los routers o si aparece una llamada a `console`.
-
-## Tests
-
-```bash
-pnpm test                              # o: npm test
-pnpm exec mocha tests/docs.api.test.js # un solo archivo (con npm: npx mocha ...)
-```
-
-No hace falta tener MongoDB instalado ni un archivo `.env`: la suite levanta una base en memoria con
-`mongodb-memory-server` (la primera ejecución descarga el binario de MongoDB) y define sus propias
-variables de entorno. Tampoco escribe en la carpeta `logs/` del proyecto.
-
-[`tests/docs.api.test.js`](tests/docs.api.test.js) cubre la documentación: que `/api/docs` y
-`/api/docs.json` respondan, y las comprobaciones de la sección
-[La documentación refleja la API real](#la-documentación-refleja-la-api-real). El resto de los
-archivos cubre configuración, logging, errores, productos, usuarios, pedidos, entregas, mocks y las
-reglas de dependencia entre capas.
+[`tests/unit/architecture.test.js`](tests/unit/architecture.test.js) lee el código fuente y falla si
+un controller importa un repository, si un service usa `req` o `res`, si otro archivo que no sea
+`server.js` abre un puerto o si aparece una llamada a `console`.
