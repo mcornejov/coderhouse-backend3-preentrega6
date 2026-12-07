@@ -104,7 +104,7 @@ describe('Configuración de entorno', () => {
       expect(contenido).to.match(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} \[fatal\] +Configuración de entorno inválida/);
       expect(contenido).to.include('Falta MONGODB_URI');
     } finally {
-      fs.rmSync(carpeta, { recursive: true, force: true });
+      fs.rmSync(carpeta, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
     }
   });
 });

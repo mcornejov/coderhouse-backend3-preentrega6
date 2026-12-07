@@ -9,11 +9,11 @@ import UserModel from '../src/models/user.model.js';
 import DeliveryModel from '../src/models/delivery.model.js';
 import { ordersRepository } from '../src/repositories/orders.repository.js';
 import { ORDER_STATUS, USER_ROLES } from '../src/constants/index.js';
-import { createUser, expectError } from './helpers/api.js';
+import { advanceOrder, assignDriver, createOrder, createUser, expectError } from './helpers/api.js';
 import { UNKNOWN_ID, validOrder, validUser } from './helpers/data.js';
 import { clearDatabase } from './helpers/database.js';
 import { captureLogs, levelOf, LOG_LEVELS, LOG_LINE } from './helpers/logs.js';
-import { getFreePort, startServer, waitFor } from './helpers/server.js';
+import { startServer, waitFor } from './helpers/server.js';
 
 describe('Logger: /loggerTest y registro de eventos de la API', () => {
   let logs;
@@ -71,7 +71,7 @@ describe('Logger: /loggerTest y registro de eventos de la API', () => {
         .post('/api/users')
         .set('Content-Type', 'application/json')
         .send(`{"email":"${usuario.email}","password":"${usuario.password}"`);
-      await esperarHttp('POST /api/users 400');
+      expect(await esperarHttp('POST /api/users 400')).to.equal(true);
 
       const todo = JSON.stringify(logs.registros);
       expect([creado.status, repetido.status, jsonRoto.status]).to.deep.equal([201, 409, 400]);
@@ -158,11 +158,11 @@ describe('Logger: /loggerTest y registro de eventos de la API', () => {
       const repartidor = await createUser({ email: 'repartidor@test.com', role: USER_ROLES.DRIVER });
       logs.registros.length = 0;
 
-      const pedido = (await request(app).post('/api/orders').send(validOrder(cliente._id))).body.payload;
-      const entrega = (
-        await request(app).post('/api/deliveries').send({ order: pedido._id, driver: repartidor._id })
-      ).body.payload;
-      await request(app).patch(`/api/orders/${pedido._id}/status`).send({ status: ORDER_STATUS.PICKED_UP });
+      const pedido = await createOrder(cliente._id);
+      const asignacion = await assignDriver(pedido._id, repartidor._id);
+      expect(asignacion.status).to.equal(201);
+      const entrega = asignacion.body.payload;
+      await advanceOrder(pedido._id, ORDER_STATUS.PICKED_UP);
 
       expect(mensajes('info')).to.deep.equal([
         `Pedido creado: ${pedido._id} (cliente ${cliente._id}, total 3990)`,
@@ -223,8 +223,8 @@ describe('Logger: registro con el servidor real', () => {
 
     it('/loggerTest muestra los seis niveles en la consola y deja solo error y fatal en el archivo', async () => {
       const response = await fetch(`${servidor.base}/loggerTest`);
-      await waitFor(() => servidor.stdout().includes('GET /loggerTest 200'));
-      await waitFor(() => archivoDeErrores(servidor).includes('nivel fatal'));
+      expect(await waitFor(() => servidor.stdout().includes('GET /loggerTest 200'))).to.equal(true);
+      expect(await waitFor(() => archivoDeErrores(servidor).includes('nivel fatal'))).to.equal(true);
 
       const consola = lineasDe(servidor.stdout() + servidor.stderr()).filter((linea) => linea.includes('Prueba del logger'));
       const archivo = archivoDeErrores(servidor).trimEnd().split('\n');
@@ -250,7 +250,7 @@ describe('Logger: registro con el servidor real', () => {
 
     it('registra desde info: muestra el arranque y las advertencias, pero no las líneas http ni debug', async () => {
       const response = await fetch(`${servidor.base}/api/noexiste`);
-      await waitFor(() => servidor.stdout().includes('ROUTE_NOT_FOUND'));
+      expect(await waitFor(() => servidor.stdout().includes('ROUTE_NOT_FOUND'))).to.equal(true);
 
       const niveles = lineasDe(servidor.stdout()).map(nivelDe);
 
@@ -264,7 +264,7 @@ describe('Logger: registro con el servidor real', () => {
 
     it('/loggerTest deja pasar solo info, warning, error y fatal, y al archivo solo los dos últimos', async () => {
       const response = await fetch(`${servidor.base}/loggerTest`);
-      await waitFor(() => archivoDeErrores(servidor).includes('nivel fatal'));
+      expect(await waitFor(() => archivoDeErrores(servidor).includes('nivel fatal'))).to.equal(true);
 
       const consola = lineasDe(servidor.stdout() + servidor.stderr()).filter((linea) => linea.includes('Prueba del logger'));
       const archivo = archivoDeErrores(servidor).trimEnd().split('\n').filter((linea) => linea.includes('Prueba del logger'));
@@ -278,10 +278,15 @@ describe('Logger: registro con el servidor real', () => {
   describe('si el puerto está ocupado', () => {
     it('lo registra como fatal, no informa la conexión como perdida y termina con código 1', async function () {
       this.timeout(20000);
-      const puerto = await getFreePort();
-      const ocupante = net.createServer().listen(puerto);
+      // El puerto lo elige el sistema y sigue tomado durante todo el test; si alguien más se
+      // conecta, se le corta de inmediato para que el cierre del final no quede esperando
+      const ocupante = net.createServer((socket) => socket.destroy()).listen(0);
       await new Promise((resolve) => ocupante.once('listening', resolve));
-      const servidor = await startServer({ NODE_ENV: 'production', PORT: String(puerto) });
+      const puerto = ocupante.address().port;
+      const servidor = await startServer(
+        { NODE_ENV: 'production', PORT: String(puerto) },
+        { mustListen: false },
+      );
 
       try {
         expect(await servidor.exited).to.equal(1);
@@ -300,10 +305,10 @@ describe('Logger: registro con el servidor real', () => {
     it('lo registra como fatal en la consola y en el archivo, y termina con código 1', async function () {
       // El driver espera 5 segundos a la base antes de darse por vencido
       this.timeout(20000);
-      const servidor = await startServer({
-        NODE_ENV: 'production',
-        MONGODB_URI: 'mongodb://127.0.0.1:1/shipnow',
-      });
+      const servidor = await startServer(
+        { NODE_ENV: 'production', MONGODB_URI: 'mongodb://127.0.0.1:1/shipnow' },
+        { mustListen: false },
+      );
 
       try {
         expect(await servidor.exited).to.equal(1);

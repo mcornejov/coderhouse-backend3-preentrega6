@@ -28,32 +28,66 @@ export function getFreePort() {
 }
 
 const SERVER_PATH = fileURLToPath(new URL('../../src/server.js', import.meta.url));
+const START_ATTEMPTS = 3;
 
 /**
  * Levanta el servidor real (src/server.js) en otro proceso, desde una carpeta temporal: así no
  * lee el archivo .env del proyecto y sus archivos de log quedan fuera del repositorio.
  *
  * @param {Record<string, string>} env variables que se agregan o reemplazan (por ejemplo, NODE_ENV)
+ * @param {{ mustListen?: boolean }} [opciones] con `mustListen: false` el test espera que el
+ *   arranque falle; si no, un servidor que no llega a escuchar es un error
  * @returns {Promise<{ base: string, logsDir: string, stdout: () => string, stderr: () => string,
  *   exited: Promise<number|null>, stop: () => Promise<void> }>} se resuelve cuando el servidor
  *   escucha o cuando el proceso termina
  */
-export async function startServer(env = {}) {
-  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'shipnow-server-'));
-  const port = await getFreePort();
-  const proceso = spawn(process.execPath, [SERVER_PATH], {
-    cwd,
-    env: { ...process.env, PORT: String(port), ...env },
-    stdio: ['ignore', 'pipe', 'pipe'],
-  });
+export async function startServer(env = {}, { mustListen = true } = {}) {
+  let cwd;
+  let port;
+  let proceso;
+  let stdout;
+  let stderr;
+  let exited;
+  let escuchando;
 
-  let stdout = '';
-  let stderr = '';
-  proceso.stdout.on('data', (chunk) => { stdout += chunk; });
-  proceso.stderr.on('data', (chunk) => { stderr += chunk; });
-  const exited = new Promise((resolve) => proceso.once('exit', resolve));
+  for (let intento = 1; ; intento += 1) {
+    cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'shipnow-server-'));
+    port = await getFreePort();
+    proceso = spawn(process.execPath, [SERVER_PATH], {
+      cwd,
+      env: { ...process.env, PORT: String(port), ...env },
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
 
-  await Promise.race([exited, waitFor(() => stdout.includes('escuchando'), 15000)]);
+    stdout = '';
+    stderr = '';
+    proceso.stdout.on('data', (chunk) => { stdout += chunk; });
+    proceso.stderr.on('data', (chunk) => { stderr += chunk; });
+    exited = new Promise((resolve) => proceso.once('exit', resolve));
+
+    escuchando = await Promise.race([
+      exited.then(() => false),
+      waitFor(() => stdout.includes('escuchando'), 15000),
+    ]);
+
+    // Entre pedir un puerto libre y abrirlo, otro proceso pudo tomarlo: se intenta con otro.
+    // Si el test eligió el puerto, la falla es justo lo que quiere observar.
+    const puertoTomado = !escuchando && !('PORT' in env) && stderr.includes('EADDRINUSE');
+    if (!puertoTomado || intento === START_ATTEMPTS) break;
+    fs.rmSync(cwd, { recursive: true, force: true });
+  }
+
+  const stop = async () => {
+    proceso.kill();
+    await exited;
+    // En Windows la carpeta puede seguir tomada un instante después de terminar el proceso
+    fs.rmSync(cwd, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  };
+
+  if (mustListen && !escuchando) {
+    await stop();
+    throw new Error(`El servidor de prueba no llegó a escuchar peticiones.\n${stderr || stdout}`);
+  }
 
   return {
     base: `http://127.0.0.1:${port}`,
@@ -61,10 +95,6 @@ export async function startServer(env = {}) {
     stdout: () => stdout,
     stderr: () => stderr,
     exited,
-    async stop() {
-      proceso.kill();
-      await exited;
-      fs.rmSync(cwd, { recursive: true, force: true });
-    },
+    stop,
   };
 }
