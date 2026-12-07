@@ -2,7 +2,7 @@ import { expect } from 'chai';
 import mongoose from 'mongoose';
 import { config } from '../../src/config/index.js';
 import { ENVIRONMENTS } from '../../src/constants/index.js';
-import { assertTestDatabase } from '../helpers/environment.js';
+import { assertTestDatabase, isTestDatabaseName } from '../helpers/environment.js';
 
 describe('Entorno de pruebas', () => {
   it('la aplicación corre con NODE_ENV=test', () => {
@@ -11,7 +11,7 @@ describe('Entorno de pruebas', () => {
 
   it('la suite está conectada a una base de pruebas, no a la de desarrollo', () => {
     expect(mongoose.connection.readyState).to.equal(mongoose.ConnectionStates.connected);
-    expect(mongoose.connection.name).to.match(/test/i);
+    expect(isTestDatabaseName(mongoose.connection.name)).to.equal(true);
     expect(config.mongoUri).to.include(mongoose.connection.name);
   });
 
@@ -21,6 +21,7 @@ describe('Entorno de pruebas', () => {
         'mongodb://127.0.0.1:27017/shipnow_test',
         'mongodb://127.0.0.1:27017/shipnow-test?retryWrites=true',
         'mongodb+srv://usuario:clave@cluster.ejemplo.mongodb.net/shipnow_TEST',
+        'mongodb://127.0.0.1:27017/test_shipnow',
       ]) {
         expect(assertTestDatabase(uri)).to.equal(uri);
       }
@@ -35,9 +36,16 @@ describe('Entorno de pruebas', () => {
         'mongodb://test-server:27017/shipnow',
         'mongodb://127.0.0.1:27017/?authSource=test',
         'mongodb://127.0.0.1:27017/shipnow?appName=test',
+        // Lo que sigue a "#" no es parte del nombre: el driver usaría la base "shipnow"
+        'mongodb://127.0.0.1:27017/shipnow#test',
+        // "test" tiene que ser una palabra del nombre, no un trozo de otra
+        'mongodb://127.0.0.1:27017/latest',
+        'mongodb://127.0.0.1:27017/contest_dev',
+        // La base por defecto de MongoDB cuando la URI no trae nombre
+        'mongodb://127.0.0.1:27017/test',
         'esto no es una URI',
       ]) {
-        expect(() => assertTestDatabase(uri), uri).to.throw('MONGODB_URI_TEST debe indicar una base');
+        expect(() => assertTestDatabase(uri), uri).to.throw('MONGODB_URI_TEST debe indicar una base de pruebas');
       }
     });
   });
