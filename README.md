@@ -5,8 +5,8 @@ Express y MongoDB para el curso Programación Backend III de Coderhouse.
 
 Esta entrega incorpora el **testing funcional con Mocha, Chai y Supertest**: una suite que ejercita
 los endpoints principales por HTTP en un entorno de pruebas separado del de desarrollo y que, en
-cada caso, valida el status y la estructura de la respuesta, tanto cuando la operación resulta como
-cuando debe fallar.
+cada caso, valida el status y la estructura de la respuesta, tanto cuando la operación tiene éxito
+como cuando debe fallar.
 
 Se construye sobre la [pre-entrega 5](https://github.com/mcornejov/coderhouse-backend3-preentrega5)
 (documentación con Swagger), la [pre-entrega 4](https://github.com/mcornejov/coderhouse-backend3-preentrega4)
@@ -69,6 +69,14 @@ valor inválido, la aplicación informa qué corregir, no arranca y termina con 
 
 ## Testing
 
+| Lo que pide la consigna | Respuesta | Detalle |
+|---|---|---|
+| Qué herramientas se usan | Mocha, Chai y Supertest, más `mongodb-memory-server` para la base de pruebas | [Herramientas](#herramientas) |
+| Cómo ejecutar los tests | `npm install` y `npm test` (o `pnpm install` y `pnpm test`) | [Cómo ejecutar los tests](#cómo-ejecutar-los-tests) |
+| Qué módulos están cubiertos | Usuarios, pedidos, estados, entregas, mocks, logger, Swagger, productos y rutas inexistentes | [Módulos cubiertos](#módulos-cubiertos) |
+| Si se requiere una base de datos de testing | Sí, pero no hay que instalarla ni crearla: la suite levanta un MongoDB en memoria | [Base de datos de testing](#base-de-datos-de-testing) |
+| Qué variables de entorno son necesarias | Ninguna: la suite define `NODE_ENV=test`, `PORT` y `MONGODB_URI`; `MONGODB_URI_TEST` es opcional | [Entorno de testing y variables de entorno](#entorno-de-testing-y-variables-de-entorno) |
+
 ### Herramientas
 
 | Herramienta | Para qué se usa |
@@ -98,9 +106,10 @@ pnpm install   # o: npm install
 pnpm test      # o: npm test
 ```
 
-No hace falta tener MongoDB instalado, crear un archivo `.env` ni levantar el servidor. La primera
-ejecución descarga el binario de MongoDB que usa la base en memoria, así que esa vez necesita
-conexión a internet y demora un poco más. La suite completa termina con `299 passing`.
+No hace falta tener MongoDB instalado, crear un archivo `.env` ni levantar el servidor. El binario
+de MongoDB que usa la base en memoria se descarga una sola vez, durante la instalación (o en la
+primera ejecución de los tests, si se instaló sin scripts), así que esa vez hace falta conexión a
+internet. La suite completa termina con `299 passing`.
 
 | Comando | Qué ejecuta |
 |---|---|
@@ -128,7 +137,9 @@ la aplicación para la suite:
 
 **No hay que definir ninguna variable para correr los tests.** Como `tests/setup.js` las fija antes
 de que se cargue la configuración, el archivo `.env` de desarrollo no influye: aunque exista y
-apunte a la base de desarrollo, la suite no la toca.
+apunte a la base de desarrollo, la suite no la toca. Antes de conectar, la suite comprueba además
+que la aplicación haya cargado esa configuración y que el nombre de la base sea de pruebas; si no,
+se detiene sin escribir nada.
 
 Con `NODE_ENV=test` el logger solo muestra el nivel `fatal` y no escribe archivos, así que la suite
 no llena la salida de mensajes ni la carpeta `logs/`. Los datos de prueba (`/api/mocks`) siguen
@@ -142,13 +153,14 @@ La suite sí usa una base de datos, pero está separada de la de desarrollo y no
   `shipnow_test`. Se crea al comenzar la suite y se descarta al terminar.
 - **Opcionalmente**, la suite puede correr contra tu propio MongoDB. Copia
   [`.env.test.example`](.env.test.example) como `.env.test` y define
-  `MONGODB_URI_TEST=mongodb://127.0.0.1:27017/shipnow_test`. El nombre de la base debe contener
-  `test`: si no, la suite no parte, porque borra todos los datos de la base que usa. Al terminar
-  elimina esa base, así que tampoco deja datos ahí.
+  `MONGODB_URI_TEST=mongodb://127.0.0.1:27017/shipnow_test`. El nombre de la base debe llevar la
+  palabra `test` separada por `_` o `-`: si no, la suite no se ejecuta, porque borra todos los
+  datos de la base que usa. Al terminar elimina esa base, así que tampoco deja datos ahí. Dos
+  ejecuciones simultáneas no deben compartir la misma base.
 
 ### Módulos cubiertos
 
-Cada archivo de `tests/` cubre un recurso, con un `describe` por endpoint:
+Cada archivo de `tests/` cubre un recurso, con un `describe` por endpoint o por tema:
 
 | Módulo | Archivo | Endpoints |
 |---|---|---|
@@ -181,12 +193,14 @@ Cada endpoint de la lista tiene al menos un test de éxito y uno de error:
 | `GET /api/mocks/…` | `200` con la cantidad pedida (50 en `/mockingusers`), sin guardar nada | `400 INVALID_MOCK_AMOUNT` (cantidad inválida) |
 | `POST /api/mocks/seed` y `/generateData` | `201` con el resumen de lo insertado; los datos quedan en la base con sus relaciones | `400 INVALID_MOCK_AMOUNT` sin insertar nada · `500 MOCK_GENERATION_ERROR` |
 | `GET /loggerTest` | `200` con `Logs generados correctamente` y un mensaje por cada nivel | `404 ROUTE_NOT_FOUND` con un método que no es `GET` |
-| `GET /api/docs` | `200` con la página de Swagger UI; `/api/docs.json` con la especificación | `404 ROUTE_NOT_FOUND` para otra ruta u otro método bajo `/api/docs` |
+| `GET /api/docs` | `200` con la página de Swagger UI en `/api/docs/` (`/api/docs` redirige ahí con `301`); `/api/docs.json` con la especificación | `404 ROUTE_NOT_FOUND` para otra ruta u otro método bajo `/api/docs` |
 | Ruta inexistente | No aplica | `404 ROUTE_NOT_FOUND` |
 
-Ningún test se queda en "respondió": los de éxito comprueban `status: 'success'`, los campos
-exactos del `payload` (`have.all.keys`) y sus valores importantes; los de error pasan por una única
-comprobación del formato definido en el módulo de errores,
+Ningún test se queda en "respondió". Los de éxito comprueban el status y el contenido del
+`payload`; en los endpoints de esta tabla, también sus campos exactos (`have.all.keys` o
+`deep.equal`). Además, [`tests/docs.test.js`](tests/docs.test.js) valida la respuesta exitosa de
+cada endpoint contra su schema de Swagger, sin aceptar campos sin documentar. Los de error pasan por
+una única comprobación del formato definido en el módulo de errores,
 [`expectError`](tests/helpers/api.js):
 
 ```js
@@ -219,9 +233,11 @@ export function expectError(response, statusCode, code) {
 
 [`tests/docs.test.js`](tests/docs.test.js) compara la documentación con la API en cada ejecución:
 
-- Cada error documentado en Swagger (salvo las fallas internas del servidor, que no se pueden
-  provocar desde fuera) se reproduce con una petición real y debe responder con ese status, ese
-  código y el formato de error común. Documentar un error sin su caso de prueba hace fallar el test.
+- Cada error documentado en Swagger se reproduce con una petición real y debe responder con ese
+  status, ese código y el formato de error común. Documentar un error sin su caso de prueba hace
+  fallar el test. La excepción son las fallas internas del servidor, que no se pueden provocar
+  desde fuera: se prueban simulando la falla de un repository
+  ([`tests/orders.test.js`](tests/orders.test.js), [`tests/unit/errors.test.js`](tests/unit/errors.test.js)).
 - Las respuestas exitosas reales se validan contra el schema de su endpoint, sin aceptar campos
   sin documentar.
 - Las rutas documentadas son exactamente las que declaran los routers.
