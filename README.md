@@ -109,7 +109,7 @@ pnpm test      # o: npm test
 No hace falta tener MongoDB instalado, crear un archivo `.env` ni levantar el servidor. El binario
 de MongoDB que usa la base en memoria se descarga una sola vez, durante la instalación (o en la
 primera ejecución de los tests, si se instaló sin scripts), así que esa vez hace falta conexión a
-internet. La suite completa termina con `314 passing`.
+internet. La suite completa termina con `315 passing`.
 
 | Comando | Qué ejecuta |
 |---|---|
