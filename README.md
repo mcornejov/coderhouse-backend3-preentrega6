@@ -177,7 +177,7 @@ Cada archivo de `tests/` cubre un recurso, con un `describe` por endpoint o por 
 `tests/unit/` suma las pruebas que no pasan por HTTP: services con repositories simulados,
 generadores de datos falsos, configuración de entorno, logger, diccionario de errores y reglas de
 dependencia entre capas. `pnpm coverage` informa la cobertura por archivo; en esta entrega la suite
-recorre el 99,1 % de las líneas de `src/`.
+recorre el 99,4 % de las líneas de `src/`.
 
 ### Casos exitosos y casos de error
 
