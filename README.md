@@ -109,7 +109,7 @@ pnpm test      # o: npm test
 No hace falta tener MongoDB instalado, crear un archivo `.env` ni levantar el servidor. El binario
 de MongoDB que usa la base en memoria se descarga una sola vez, durante la instalación (o en la
 primera ejecución de los tests, si se instaló sin scripts), así que esa vez hace falta conexión a
-internet. La suite completa termina con `299 passing`.
+internet. La suite completa termina con `314 passing`.
 
 | Comando | Qué ejecuta |
 |---|---|
@@ -177,7 +177,7 @@ Cada archivo de `tests/` cubre un recurso, con un `describe` por endpoint o por 
 `tests/unit/` suma las pruebas que no pasan por HTTP: services con repositories simulados,
 generadores de datos falsos, configuración de entorno, logger, diccionario de errores y reglas de
 dependencia entre capas. `pnpm coverage` informa la cobertura por archivo; en esta entrega la suite
-recorre el 98,9 % de las líneas de `src/`.
+recorre el 99,1 % de las líneas de `src/`.
 
 ### Casos exitosos y casos de error
 
